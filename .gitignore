@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+_site/
+dados/01_hidroclimatico/_cache/
+.venv/
+.DS_Store

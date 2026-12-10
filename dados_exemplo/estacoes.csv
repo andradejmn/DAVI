@@ -1,0 +1,5 @@
+codigo,nome,lat,lon,area_km2,codigo_jusante
+99000010,Exemplo Alto A,-19.3,-43.6,1200.0,99000030
+99000020,Exemplo Alto B,-19.75,-43.55,900.0,99000030
+99000030,Exemplo Medio C,-19.5,-43.15,3100.0,99000040
+99000040,Exemplo Foz D,-19.45,-42.7,5200.0,

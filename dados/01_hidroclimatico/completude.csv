@@ -1,0 +1,5 @@
+codigo,precip_era5land_mm,precip_imerg_mm,precip_gsmap_mm,temp_c,temp_orvalho_c,umidade_relativa_pct,vento_10m_ms,vento_2m_ms,pressao_kpa,rad_oc_desc_wm2,rad_ol_desc_wm2,rad_liquida_mjm2,evap_total_era5land_mm,etp_era5land_mm,etp_fao56_mm,vazao_m3s
+14489000,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,0.9152
+14495000,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,0.9541
+14500000,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,0.9878
+14515000,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,0.9743

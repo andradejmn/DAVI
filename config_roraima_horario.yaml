@@ -1,0 +1,75 @@
+# =============================================================================
+# config_roraima_horario.yaml -- MESMOS dados reais, na escala HORARIA (resolucao nativa)
+#   14489000 -> 14495000 -> 14500000 -> 14515000
+# Vazao telemetrica (ANA) e variaveis do GEE (ERA5-Land, IMERG, GSMaP) estao no
+# MESMO arquivo horario por estacao.
+# No Colab: raiz: /content/drive/MyDrive/<sua pasta>/01_hidroclimatico
+# =============================================================================
+raiz: /content/drive/MyDrive/CAMELS-Horario_Brasil/01_hidroclimatico   # pasta com os *_hidroclimatico_horario.csv
+
+# "D" = diario (como no artigo; rapido)   |   "h" = horario (resolucao nativa; use GPU)
+frequencia: "h"
+
+vazao:
+  pasta: .
+  padrao_arquivo: "{codigo}_hidroclimatico_horario.csv"
+  coluna_tempo: data_hora_local      # UTC-4; usado para agregar dias/meses
+  coluna_valor: vazao_m3s
+  separador: ","
+  decimal: "."
+  agregacao: mean
+  # codigos de qualidade da ANA: nao sao rotulos, mas o app compara com as deteccoes
+  indicadores: [vazao_qualidade_max, vazao_status_min, vazao_n_registros]
+  # expressao (pandas.eval) que marca um passo como "suspeito segundo a fonte"; so' para comparacao
+  indicador_suspeito: "vazao_qualidade_max > 0"
+
+gee:
+  pasta: .
+  padrao_arquivo: "{codigo}_hidroclimatico_horario.csv"
+  arquivo_unico: null
+  coluna_id: null
+  coluna_tempo: data_hora_local
+  # vazao_mm, vazao_n_registros etc. sao excluidas automaticamente (prefixo 'vazao')
+  variaveis: [precip_era5land_mm, precip_imerg_mm, precip_gsmap_mm, temp_c, temp_orvalho_c,
+              umidade_relativa_pct, vento_2m_ms, pressao_kpa, rad_oc_desc_wm2, rad_ol_desc_wm2,
+              evap_total_era5land_mm, etp_fao56_mm]
+  variavel_chuva: precip_imerg_mm    # usada nos graficos e na escala por chuva recente
+  agregacao:
+    precip_era5land_mm: sum
+    precip_imerg_mm: sum
+    precip_gsmap_mm: sum
+    evap_total_era5land_mm: sum
+    etp_fao56_mm: sum
+
+# atributos_bacias.csv: codigo, ordem_montante_jusante, area_km2, lat_centroide, lon_centroide
+# (a ordem vira codigo_jusante automaticamente; o mapa usa os centroides)
+estacoes: atributos_bacias.csv
+
+# poligonos das bacias (bacias_shapefile.zip): .geojson ou .shp com a coluna 'codigo'.
+# Os atributos nome, lat_est e lon_est completam a tabela de estacoes (posicao real
+# da estacao no lugar do centroide da bacia).
+bacias: bacias_estacoes.geojson   # relativo a raiz (ou caminho absoluto; o notebook usa ARQ_BACIAS)
+bacias_coluna_codigo: codigo
+
+gabarito: null
+pasta_resultados: resultados_roraima_h   # separada da analise diaria
+
+# ---- Padroes ajustados para a escala horaria ------------------------------------
+# (o artigo usa janela de 14 DIAS em dados diarios; em horas isso seriam 336 passos,
+#  pesado demais. 3 dias = 72 horas. Treinar com GPU, p.ex. no Colab.)
+parametros_metodo:
+  lstm:
+    ativacao: tanh        # usa cuDNN na GPU (relu exige celula explicita, bem mais lenta)
+    janela_dias: 3
+    lote: 512
+    epocas: 100
+    paciencia: 10
+    amostras_mc: 10
+    taxa_aprendizado: 0.002
+
+# deteccao em horas: suaviza 3 h, regiao minima de 3 h, funde regioes separadas por ate' 6 h
+parametros_deteccao:
+  limiar_confirmacao: 0.99   # em horas os desvios sao muito autocorrelacionados: exige desvio forte das vizinhas
+  suavizacao: 3
+  duracao_minima: 3
+  intervalo_fusao: 6

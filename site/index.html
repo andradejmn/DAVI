@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Detecção de anomalias – vazão telemétrica (Roraima)</title>
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"></script>
+<style>
+:root{
+  --surface:#ffffff; --bg:#f4f6f8; --line:#e3e7ec; --text:#191919; --text2:#5f6670;
+  --brand:#0b4f8a; --brand2:#e8f0f8;
+  --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600;
+  --obs:#1d2733; --prev:#f47230; --viz:#00b894; --chuva:#257de0; --crit:#ec4647; --crit-bg:rgba(236,70,71,.16);
+  --font:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--font);background:var(--bg);color:var(--text);font-size:14px}
+header{background:var(--brand);color:#fff;padding:14px 24px;display:flex;align-items:center;gap:24px;flex-wrap:wrap}
+header h1{font-size:18px;margin:0;font-weight:600}
+header .sub{font-size:12px;opacity:.8}
+.escala{margin-left:auto;display:flex;gap:4px;background:rgba(255,255,255,.12);padding:4px;border-radius:8px}
+.escala button{border:0;background:transparent;color:#fff;padding:6px 14px;border-radius:6px;cursor:pointer;font:inherit}
+.escala button.on{background:#fff;color:var(--brand);font-weight:600}
+nav{background:var(--surface);border-bottom:1px solid var(--line);padding:0 16px;display:flex;gap:2px;overflow-x:auto;position:sticky;top:0;z-index:5}
+nav button{border:0;background:none;padding:12px 14px;font:inherit;color:var(--text2);cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap}
+nav button.on{color:var(--brand);border-bottom-color:var(--brand);font-weight:600}
+main{padding:20px 24px;max-width:1500px;margin:0 auto}
+.aba{display:none}.aba.on{display:block}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.card h2{font-size:15px;margin:0 0 4px;font-weight:600}
+.card .nota{color:var(--text2);font-size:12px;margin:0 0 10px}
+.grid{display:grid;gap:16px}
+.g4{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+.g2{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}
+@media(max-width:900px){.g2{grid-template-columns:1fr}}
+.kpi{cursor:pointer;transition:border-color .15s}
+.kpi:hover,.kpi.sel{border-color:var(--brand)}
+.kpi .nome{font-weight:600}.kpi .cod{color:var(--text2);font-size:12px}
+.kpi .nums{display:flex;gap:16px;margin-top:10px}
+.kpi .n{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+.kpi .l{font-size:11px;color:var(--text2)}
+.ctl{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.ctl label{font-size:12px;color:var(--text2);display:flex;gap:6px;align-items:center}
+select,input[type=search]{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:#fff}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{border:0;background:#fff;padding:6px 10px;font:inherit;font-size:12px;cursor:pointer;color:var(--text2)}
+.seg button.on{background:var(--brand2);color:var(--brand);font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:#fafbfc;color:var(--text2);font-weight:600;position:sticky;top:0;cursor:pointer}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+tr.click{cursor:pointer}tr.click:hover{background:var(--brand2)}
+.tabwrap{max-height:560px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+.tag{display:inline-block;padding:2px 7px;border-radius:8px;font-size:11px;background:#eef1f4;color:var(--text2);line-height:1.35}
+#e-tab td:nth-child(6){min-width:200px;max-width:280px}
+.tag.sensor{background:#fde8e8;color:#a32020}.tag.mj{background:#fff3dc;color:#8a5a00}.tag.est{background:#e6f1fd;color:#0b4f8a}
+a{color:var(--brand)}
+.legenda-p{font-size:12px;color:var(--text2)}
+#ficha table td:first-child{color:var(--text2)}
+.carregando{color:var(--text2);padding:30px;text-align:center}
+footer{color:var(--text2);font-size:12px;text-align:center;padding:20px}
+.just{min-width:420px;max-width:560px}
+td.data{white-space:nowrap}
+#e-tab td:nth-child(2){min-width:130px}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Detecção de anomalias em vazão telemétrica</h1>
+    <div class="sub">Rio Uraricoera / Branco (RR) · LSTM (Park et al., 2022) + regra montante–jusante + vizinhas · <span id="gerado"></span></div>
+  </div>
+  <div class="escala" id="escala"></div>
+</header>
+<nav id="nav"></nav>
+<main>
+  <!-- VISAO GERAL -->
+  <section class="aba" id="aba-geral">
+    <div class="grid g4" id="kpis"></div>
+    <div class="grid g2">
+      <div class="card"><h2>Bacias – % do tempo marcado como anômalo</h2>
+        <p class="nota">Clique numa bacia ou num cartão para ver a ficha climática. Pontos = posição das estações.</p>
+        <div class="ctl"><span class="seg" id="fundo"><button data-v="sat" class="on">Satélite</button><button data-v="claro">Mapa claro</button><button data-v="osm">OSM</button></span></div>
+        <div id="mapa" style="height:460px"></div></div>
+      <div class="card" id="ficha"></div>
+    </div>
+  </section>
+
+  <!-- SERIE -->
+  <section class="aba" id="aba-serie">
+    <div class="card">
+      <div class="ctl">
+        <label>Estação <select id="s-est"></select></label>
+        <span class="seg" id="s-per"><button data-v="1m">1 mês</button><button data-v="6m">6 meses</button><button data-v="1a">1 ano</button><button data-v="tudo" class="on">Tudo</button></span>
+        <span class="seg" id="s-esc"><button data-v="lin" class="on">Linear</button><button data-v="log">Log</button></span>
+        <span class="legenda-p">Faixa vermelha = região anômala · faixa cinza = tolerância do LSTM · amarelo no eixo = suspeito segundo a ANA</span>
+      </div>
+      <div id="serie" style="height:720px"></div>
+    </div>
+  </section>
+
+  <!-- TODAS -->
+  <section class="aba" id="aba-todas">
+    <div class="card"><h2>Vazão observada nas 4 estações</h2>
+      <div class="ctl">
+        <span class="seg" id="t-un"><button data-v="m3s" class="on">m³/s</button><button data-v="esp">L/s/km²</button></span>
+        <span class="seg" id="t-esc"><button data-v="lin" class="on">Linear</button><button data-v="log">Log</button></span>
+        <label><input type="checkbox" id="t-anom" checked> marcar anomalias</label>
+      </div>
+      <div id="todas" style="height:560px"></div></div>
+  </section>
+
+  <!-- EVENTOS -->
+  <section class="aba" id="aba-eventos">
+    <div class="card"><h2>Eventos por estação e mês</h2><p class="nota">Número de eventos que começam em cada mês.</p><div id="heat" style="height:260px"></div></div>
+    <div class="card"><h2>Eventos anômalos</h2>
+      <p class="nota">Clique numa linha para abrir o evento na série temporal. A planilha completa (com zoom e coluna para validação do analista) está em "Sobre e downloads".</p>
+      <div class="ctl">
+        <label>Estação <select id="e-est"><option value="">todas</option></select></label>
+        <label>Conclusão <select id="e-conc"><option value="">todas</option></select></label>
+        <input type="search" id="e-busca" placeholder="buscar texto…">
+        <span id="e-cont" class="legenda-p"></span>
+      </div>
+      <div class="tabwrap"><table id="e-tab"></table></div></div>
+  </section>
+
+  <!-- MONTANTE JUSANTE -->
+  <section class="aba" id="aba-mj">
+    <div class="card"><h2>Consistência montante → jusante</h2>
+      <p class="nota">Razão entre a vazão de jusante e a de montante. Abaixo de 1 (linha vermelha) a estação de jusante tem menos água que a de montante; abaixo de 0,9 (pontos) sai da tolerância usada pela regra física. Sem defasagem. A linha tracejada é a razão das áreas de drenagem.</p>
+      <div class="ctl"><label>Trecho <select id="mj-par"></select></label></div>
+      <div id="mj" style="height:520px"></div></div>
+  </section>
+
+  <!-- DESEMPENHO -->
+  <section class="aba" id="aba-desemp">
+    <div class="card"><h2>Desempenho do LSTM por período</h2>
+      <p class="nota">Métricas da vazão prevista x observada (m³/s). NSE/KGE ≥ 0,75 = muito bom.</p>
+      <div class="tabwrap"><table id="d-tab"></table></div></div>
+    <div class="card"><h2>Observado x previsto (período de teste)</h2><div class="ctl"><label>Estação <select id="d-est"></select></label></div><div id="disp" style="height:460px;max-width:620px"></div></div>
+  </section>
+
+  <!-- SOBRE -->
+  <section class="aba" id="aba-sobre">
+    <div class="grid g2">
+      <div class="card"><h2>Como funciona</h2>
+        <ol style="line-height:1.6;padding-left:18px">
+          <li><b>Previsão:</b> uma rede LSTM por estação (Park et al., 2022, <i>Water</i> 14(3):469) prevê a vazão a partir das variáveis do Google Earth Engine (ERA5-Land, IMERG, GSMaP) e da própria vazão passada.</li>
+          <li><b>Resíduo → probabilidade:</b> o desvio entre observado e previsto vira probabilidade de anomalia (cauda t de Student, escala separada por sinal e por chuva recente).</li>
+          <li><b>Regra física:</b> a vazão de jusante deve ser ≥ a de montante (defasada).</li>
+          <li><b>Vizinhas:</b> um alarme do LSTM só é mantido se a estação também se descolar das vizinhas — se todas sobem/descem juntas, é evento hidrológico real.</li>
+          <li><b>Regras simples:</b> sensor travado, valor negativo.</li>
+          <li><b>Combinação</b> das evidências → regiões com p ≥ limiar viram eventos, com conclusão e justificativa automáticas.</li>
+        </ol>
+        <p class="nota">Este site mostra simulações já calculadas (não treina). Para ajustar parâmetros, retreinar ou calibrar, use o app interativo (Dash) do repositório — veja o README.</p>
+      </div>
+      <div class="card"><h2>Downloads</h2><div id="downs"></div>
+        <h2 style="margin-top:16px">Parâmetros da análise</h2><div class="tabwrap" style="max-height:340px"><table id="par"></table></div></div>
+    </div>
+  </section>
+</main>
+<footer>Agência Nacional de Águas e Saneamento Básico · dados telemétricos ANA + GEE · página gerada automaticamente pelo GitHub Actions</footer>
+
+<script>
+"use strict";
+Plotly.register({moduleType:"locale",name:"pt-BR",dictionary:{"Autoscale":"Escala automática","Zoom in":"Aproximar","Zoom out":"Afastar","Pan":"Mover","Zoom":"Zoom","Reset axes":"Restaurar eixos","Download plot as a png":"Baixar gráfico (PNG)"},
+  format:{days:["Domingo","Segunda","Terça","Quarta","Quinta","Sexta","Sábado"],shortDays:["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"],
+  months:["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"],
+  shortMonths:["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"],date:"%d/%m/%Y",decimal:",",thousands:"."}});
+const ABAS=[["geral","Visão geral"],["serie","Série temporal"],["todas","Todas as estações"],["eventos","Eventos anômalos"],["mj","Montante × jusante"],["desemp","Desempenho"],["sobre","Sobre e downloads"]];
+const CORES=["#257de0","#f47230","#00b894","#f2a600"];
+const S={meta:null,esc:"D",aba:"geral",est:null,cache:{},eventos:{},fundo:"sat",zoom:null};
+const CFG={displaylogo:false,responsive:true,locale:"pt-BR",modeBarButtonsToRemove:["lasso2d","select2d"]};
+const FONT={family:"Inter,system-ui,Segoe UI,Roboto,sans-serif",size:12,color:"#191919"};
+const AX={gridcolor:"#eef1f4",linecolor:"#d5dae0",zeroline:false,tickfont:{color:"#5f6670"}};
+const R=(id,t,l,c)=>Plotly.react(id,t,{separators:",.",...l},c||CFG);
+const $=s=>document.querySelector(s), fmt=(x,c=2)=>x==null?"–":Number(x).toLocaleString("pt-BR",{minimumFractionDigits:c,maximumFractionDigits:c});
+
+async function jget(u){ if(S.cache[u]) return S.cache[u]; const r=await fetch(u); if(!r.ok) throw new Error(u); return S.cache[u]=await r.json(); }
+const serie=(esc,c)=>jget(`data/serie_${esc}_${c}.json`);
+const nome=c=>(S.meta.estacoes.find(e=>e.codigo===c)||{}).nome||c;
+const estObj=c=>S.meta.estacoes.find(e=>e.codigo===c);
+function tempos(s){ const t0=Date.parse(s.t0+"Z"), dp=s.passo_h*3600e3; const x=new Array(s.n); for(let i=0;i<s.n;i++) x[i]=t0+i*dp; return x; }
+const iso=ms=>new Date(ms).toISOString().slice(0,16).replace("T"," ");
+const evDate=t=>Date.parse(t.replace(" ","T")+":00Z");
+
+function seg(id,cb){ const el=$(id); el.addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b) return; el.querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b)); cb(b.dataset.v); }); }
+const segVal=id=>$(id+" button.on").dataset.v;
+
+async function init(){
+  S.meta=await jget("data/meta.json");
+  $("#gerado").textContent="atualizado em "+S.meta.gerado_em;
+  const escs=Object.keys(S.meta.escalas); S.esc=escs.includes("D")?"D":escs[0];
+  $("#escala").innerHTML=escs.map(k=>`<button data-v="${k}" class="${k===S.esc?"on":""}">${S.meta.escalas[k].nome}</button>`).join("");
+  seg("#escala",v=>{S.esc=v; desenhar();});
+  $("#nav").innerHTML=ABAS.map(([k,n])=>`<button data-v="${k}">${n}</button>`).join("");
+  $("#nav").addEventListener("click",e=>{const b=e.target.closest("button"); if(b) irPara(b.dataset.v);});
+  S.est=S.meta.estacoes[0].codigo;
+  const opts=S.meta.estacoes.map(e=>`<option value="${e.codigo}">${e.nome} (${e.codigo})</option>`).join("");
+  ["#s-est","#d-est"].forEach(id=>{$(id).innerHTML=opts;});
+  $("#e-est").innerHTML+=opts;
+  $("#s-est").onchange=e=>{S.est=e.target.value; S.zoom=null; desenhar();};
+  $("#d-est").onchange=()=>desenhar();
+  const pares=S.meta.estacoes.filter(e=>e.jusante).map(e=>`<option value="${e.codigo}|${e.jusante}">${e.nome} → ${nome(e.jusante)}</option>`);
+  $("#mj-par").innerHTML=pares.join(""); $("#mj-par").onchange=()=>desenhar();
+  seg("#s-per",v=>{S.zoom=null; desenhar();}); seg("#s-esc",()=>desenhar());
+  seg("#t-un",()=>desenhar()); seg("#t-esc",()=>desenhar()); $("#t-anom").onchange=()=>desenhar();
+  seg("#fundo",v=>{S.fundo=v; desenhar();});
+  ["#e-est","#e-conc"].forEach(id=>$(id).onchange=()=>tabEventos()); $("#e-busca").oninput=()=>tabEventos();
+  window.addEventListener("hashchange",()=>{const h=location.hash.slice(1); if(h!==S.aba&&ABAS.some(a=>a[0]===h)) irPara(h);});
+  const h=location.hash.slice(1); irPara(ABAS.some(a=>a[0]===h)?h:"geral");
+}
+function irPara(a){ S.aba=a; history.replaceState(null,"","#"+a);
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===a));
+  document.querySelectorAll(".aba").forEach(s=>s.classList.toggle("on",s.id==="aba-"+a)); desenhar(); }
+
+async function desenhar(){
+  try{ await ({geral,serie:abaSerie,todas,eventos:abaEventos,mj,desemp,sobre})[S.aba](); }
+  catch(e){ console.error(e); }
+}
+const M=()=>S.meta.escalas[S.esc];
+
+/* ---------------- VISAO GERAL ---------------- */
+async function geral(){
+  const m=M();
+  $("#kpis").innerHTML=S.meta.estacoes.map(e=>{ const t=(m.metricas[e.codigo]||{}).teste||{};
+    return `<div class="card kpi ${e.codigo===S.est?"sel":""}" data-c="${e.codigo}"><div class="nome">${e.nome}</div><div class="cod">${e.codigo} · ${fmt(e.area_km2,0)} km² · ordem ${e.ordem}</div>
+    <div class="nums"><div><div class="n">${fmt(t.KGE)}</div><div class="l">KGE teste</div></div><div><div class="n">${m.n_eventos[e.codigo]??"–"}</div><div class="l">eventos</div></div><div><div class="n">${fmt(m.pct_anomalo[e.codigo],1)}%</div><div class="l">tempo anômalo</div></div></div></div>`;}).join("");
+  document.querySelectorAll(".kpi").forEach(k=>k.onclick=()=>{S.est=k.dataset.c; geral();});
+  ficha();
+  const gj=await jget("data/bacias.geojson");
+  const cods=gj.features.map(f=>f.id).sort((a,b)=>estObj(b).area_km2-estObj(a).area_km2); // maiores embaixo
+  const fundo={sat:{style:"white-bg",layers:[{sourcetype:"raster",source:["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],below:"traces"}]},
+               claro:{style:"carto-positron",layers:[]},osm:{style:"open-street-map",layers:[]}}[S.fundo];
+  const lat=S.meta.estacoes.map(e=>e.lat_c), lon=S.meta.estacoes.map(e=>e.lon_c);
+  const tr=[{type:"choroplethmap",geojson:gj,locations:cods,z:cods.map(c=>m.pct_anomalo[c]??0),featureidkey:"id",
+      colorscale:[[0,"#e6f1fd"],[1,"#0b4f8a"]],marker:{opacity:.55,line:{color:"#ffffff",width:1.5}},zmin:0,
+      colorbar:{title:{text:"% anômalo",side:"right"},thickness:12,len:.6},
+      text:cods.map(c=>`${nome(c)} (${c})`),hovertemplate:"%{text}<br>%{z:.2f}% do tempo anômalo<extra></extra>"},
+    {type:"scattermap",lat:S.meta.estacoes.map(e=>e.lat),lon:S.meta.estacoes.map(e=>e.lon),mode:"markers+text",
+      marker:{size:11,color:"#f2a600"},text:S.meta.estacoes.map(e=>e.nome),textposition:"top right",
+      textfont:{color:S.fundo==="sat"?"#ffffff":"#191919",size:12},customdata:S.meta.estacoes.map(e=>e.codigo),
+      hovertemplate:"Estação %{text}<extra></extra>"}];
+  const lay={margin:{l:0,r:0,t:0,b:0},font:FONT,showlegend:false,
+    map:{...fundo,center:{lat:(Math.min(...lat)+Math.max(...lat))/2,lon:(Math.min(...lon)+Math.max(...lon))/2},zoom:6.1}};
+  try{ await R("mapa",tr,lay,CFG); }catch(e){ console.warn("mapa:",e); }
+  const el=$("#mapa"); if(!el._clique){ el._clique=true;
+    el.on("plotly_click",ev=>{const p=ev.points[0]; const c=p.location||p.customdata; if(c){S.est=c; geral();}}); }
+}
+function ficha(){
+  const e=estObj(S.est), f=S.meta.clima[S.est];
+  const linhas=[["Área de drenagem",fmt(e.area_km2,0)+" km²"],["Chuva (IMERG)",fmt(f.chuva_mm_ano,0)+" mm/ano"],["ETP (FAO-56)",fmt(f.etp_mm_ano,0)+" mm/ano"],
+    ["Vazão específica",fmt(f.vazao_mm_ano,0)+" mm/ano"],["Coef. de escoamento Q/P",fmt(f.coef_escoamento)],["Índice de aridez ETP/P",fmt(f.aridez)],["Temperatura média",fmt(f.temp_media_c,1)+" °C"],
+    ["Montante",e.montante?nome(e.montante):"—"],["Jusante",e.jusante?nome(e.jusante):"—"]];
+  $("#ficha").innerHTML=`<h2>Ficha climática · ${e.nome} (${e.codigo})</h2><p class="nota">Médias do período 2021–2025, a partir de 01_hidroclimatico.</p>
+   <table>${linhas.map(l=>`<tr><td>${l[0]}</td><td class="num">${l[1]}</td></tr>`).join("")}</table><div id="regime" style="height:230px;margin-top:8px"></div>`;
+  const mes=["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
+  R("regime",[
+    {type:"bar",x:mes,y:f.regime.chuva,name:"Chuva",marker:{color:CORES[0]},hovertemplate:"%{x}: %{y} mm<extra>Chuva</extra>"},
+    {type:"bar",x:mes,y:f.regime.vazao,name:"Vazão",marker:{color:CORES[2]},hovertemplate:"%{x}: %{y} mm<extra>Vazão</extra>"},
+    {type:"scatter",mode:"lines",x:mes,y:f.regime.etp,name:"ETP",line:{color:CORES[1],width:2},hovertemplate:"%{x}: %{y} mm<extra>ETP</extra>"}],
+    {margin:{l:44,r:8,t:24,b:28},font:FONT,bargap:.25,bargroupgap:.08,title:{text:"Regime mensal (mm/mês)",font:{size:12},x:0},
+     legend:{orientation:"h",y:1.12,x:1,xanchor:"right"},xaxis:AX,yaxis:{...AX}},CFG);
+}
+
+/* ---------------- SERIE ---------------- */
+function faixas(segs,x,y0ref,cor){ return segs.map(([a,b])=>({type:"rect",xref:"x",yref:y0ref,x0:x[a],x1:x[b]+(x[1]-x[0]),y0:0,y1:1,fillcolor:cor,line:{width:0},layer:"below"})); }
+function banda(x,lo,hi){ // poligonos fechados por trecho continuo (sem ligar lacunas)
+  const bx=[],by=[]; let i=0; const n=x.length, passo=lo.length>20000?3:1;
+  while(i<n){ while(i<n&&(lo[i]==null||hi[i]==null)) i++; const a=i; while(i<n&&lo[i]!=null&&hi[i]!=null) i++; const b=i-1;
+    if(b<a) continue; const ix=[]; for(let k=a;k<=b;k+=passo) ix.push(k); if(ix[ix.length-1]!==b) ix.push(b);
+    ix.forEach(k=>{bx.push(x[k]);by.push(hi[k]);}); ix.slice().reverse().forEach(k=>{bx.push(x[k]);by.push(lo[k]);}); bx.push(null);by.push(null); }
+  return {x:bx,y:by};
+}
+async function abaSerie(){
+  $("#s-est").value=S.est;
+  const s=await serie(S.esc,S.est), x=tempos(s), gl=s.n>5000?"scattergl":"scatter", log=segVal("#s-esc")==="log";
+  const un=s.passo_h>=24?"mm/dia":"mm/h";
+  const tr=[
+    {type:"bar",x,y:s.chuva,name:"Chuva IMERG",marker:{color:CORES[0]},yaxis:"y3",hovertemplate:"%{y:.1f} "+un+"<extra>Chuva</extra>"},
+    {type:"scatter",mode:"lines",...banda(x,s.lo,s.hi),fill:"toself",fillcolor:"rgba(120,130,140,.22)",line:{width:0,color:"rgba(0,0,0,0)"},name:"Tolerância LSTM",hoverinfo:"skip",yaxis:"y2"},
+    {type:gl,mode:"lines",x,y:s.q_ref,name:"Esperado pelas vizinhas",line:{color:"#00a383",width:1.5,dash:"dot"},yaxis:"y2",hovertemplate:"%{y:,.0f} m³/s<extra>Vizinhas</extra>"},
+    {type:gl,mode:"lines",x,y:s.previsto,name:"Previsto LSTM",line:{color:CORES[1],width:1.5},yaxis:"y2",hovertemplate:"%{y:,.0f} m³/s<extra>Previsto</extra>"},
+    {type:gl,mode:"lines",x,y:s.vazao,name:"Observado",line:{color:"#1d2733",width:2},yaxis:"y2",hovertemplate:"%{y:,.1f} m³/s<extra>Observado</extra>"},
+    {type:gl,mode:"lines",x,y:s.p,name:"p anomalia",line:{color:"#b42f30",width:1.5},yaxis:"y",hovertemplate:"%{y:.3f}<extra>p</extra>",showlegend:false}];
+  const shapes=[...faixas(s.anomalia,x,"paper","rgba(236,70,71,.30)"),
+    ...s.indicador.map(([a,b])=>({type:"rect",xref:"x",yref:"paper",x0:x[a],x1:x[b]+(x[1]-x[0]),y0:0,y1:.012,fillcolor:"#f2a600",line:{width:0}})),
+    {type:"line",xref:"paper",yref:"y",x0:0,x1:1,y0:.99,y1:.99,line:{color:"#b42f30",width:1,dash:"dash"}}];
+  // divisorias treino/validacao/teste
+  const ann=[];
+  for(const [k,nm] of [["treino","treino"],["validacao","validação"],["teste","teste"]]) for(const [a,b] of s.conjuntos[k]) if(b-a>s.n*0.03){
+    ann.push({x:x[Math.floor((a+b)/2)],y:1.0,yref:"paper",xref:"x",text:nm,showarrow:false,font:{size:11,color:"#5f6670"},yanchor:"bottom"});
+    if(a>0) shapes.push({type:"line",xref:"x",yref:"paper",x0:x[a],x1:x[a],y0:0,y1:1,line:{color:"#9aa3ad",width:1,dash:"dot"}}); }
+  let rng=null; const per=segVal("#s-per");
+  if(S.zoom) rng=S.zoom; else if(per!=="tudo"){ const d={"1m":31,"6m":183,"1a":366}[per]*864e5; rng=[x[x.length-1]-d,x[x.length-1]]; }
+  const lay={font:FONT,margin:{l:64,r:16,t:30,b:40},hovermode:"x unified",showlegend:true,legend:{orientation:"h",y:-0.07},annotations:ann,shapes,
+    xaxis:{...AX,type:"date",range:rng||undefined,hoverformat:s.passo_h>=24?"%d/%m/%Y":"%d/%m/%Y %Hh"},
+    yaxis3:{...AX,domain:[.80,1],title:{text:"Chuva ("+un+")"},autorange:"reversed",fixedrange:true},
+    yaxis2:{...AX,domain:[.25,.76],title:{text:"Vazão (m³/s)"},type:log?"log":"linear"},
+    yaxis:{...AX,domain:[0,.20],title:{text:"p anomalia"},range:[0,1.02],fixedrange:true}};
+  const fitY=r=>{ if(!r) return {"yaxis2.autorange":true,"yaxis3.autorange":"reversed"};
+    const t0=+new Date(r[0]), t1=+new Date(r[1]), dp=x[1]-x[0];
+    const i0=Math.max(0,Math.floor((t0-x[0])/dp)), i1=Math.min(s.n-1,Math.ceil((t1-x[0])/dp));
+    let lo=Infinity,hi=-Infinity,cm=0;
+    for(let i=i0;i<=i1;i++){ for(const v of [s.vazao[i],s.previsto[i],s.q_ref[i],s.hi[i],s.lo[i]]) if(v!=null&&(!log||v>0)){ if(v<lo)lo=v; if(v>hi)hi=v; } if(s.chuva[i]>cm) cm=s.chuva[i]; }
+    if(!isFinite(lo)) return {};
+    const pad=(hi-lo)*0.08||hi*0.05||1;
+    return {"yaxis2.range":log?[Math.log10(lo*0.9),Math.log10(hi*1.1)]:[Math.max(0,lo-pad),hi+pad],"yaxis3.range":[Math.max(cm*1.1,1),0],"yaxis3.autorange":false}; };
+  Object.assign(lay.yaxis2,rng?{range:fitY(rng)["yaxis2.range"]}:{}); if(rng){ lay.yaxis3.range=fitY(rng)["yaxis3.range"]; lay.yaxis3.autorange=false; }
+  await R("serie",tr,lay,CFG);
+  const el=$("#serie"); el._fitY=fitY;
+  if(!el._ouvinte){ el._ouvinte=true; el.on("plotly_relayout",ev=>{
+    if(ev["xaxis.range[0]"]) Plotly.relayout(el,el._fitY([ev["xaxis.range[0]"],ev["xaxis.range[1]"]]));
+    else if(ev["xaxis.autorange"]) Plotly.relayout(el,el._fitY(null)); }); }
+}
+
+/* ---------------- TODAS ---------------- */
+async function todas(){
+  const esp=segVal("#t-un")==="esp", log=segVal("#t-esc")==="log", tr=[], shapes=[];
+  for(const [i,e] of S.meta.estacoes.entries()){
+    const s=await serie(S.esc,e.codigo), x=tempos(s), f=esp?1000/e.area_km2:1;
+    const y=s.vazao.map(v=>v==null?null:v*f);
+    tr.push({type:s.n>5000?"scattergl":"scatter",mode:"lines",x,y,name:`${e.nome} (${e.codigo})`,line:{color:CORES[i],width:1.6},
+      hovertemplate:`%{y:,.${esp?1:0}f} ${esp?"L/s/km²":"m³/s"}<extra>${e.nome}</extra>`});
+    if($("#t-anom").checked){ const ax=[],ay=[]; for(const [a,b] of s.anomalia){ for(let k=a;k<=b;k++){ax.push(x[k]);ay.push(y[k]);} ax.push(null);ay.push(null);}
+      tr.push({type:s.n>5000?"scattergl":"scatter",mode:"lines",x:ax,y:ay,line:{color:"#ec4647",width:5},opacity:.55,showlegend:i===0,name:"Região anômala",legendgroup:"anom",hoverinfo:"skip",connectgaps:false}); }
+  }
+  await R("todas",tr,{font:FONT,margin:{l:64,r:16,t:40,b:30},hovermode:"x unified",legend:{orientation:"h",y:1.02,yanchor:"bottom",x:0},
+    xaxis:{...AX,type:"date",rangeslider:{visible:S.esc==="D",thickness:.06}},yaxis:{...AX,type:log?"log":"linear",title:{text:esp?"Vazão específica (L/s/km²)":"Vazão (m³/s)"}}},CFG);
+}
+
+/* ---------------- EVENTOS ---------------- */
+async function carregaEventos(){ return S.eventos[S.esc]||(S.eventos[S.esc]=await jget(`data/eventos_${S.esc}.json`)); }
+function classeConc(c){ c=(c||"").toLowerCase(); return c.includes("sensor")?"sensor":c.includes("montante")?"mj":c.includes("nesta")?"est":""; }
+async function abaEventos(){
+  const ev=await carregaEventos();
+  const concs=[...new Set(ev.map(e=>e.Conclusao))].sort(), cur=$("#e-conc").value;
+  $("#e-conc").innerHTML=`<option value="">todas</option>`+concs.map(c=>`<option ${c===cur?"selected":""}>${c}</option>`).join("");
+  // mapa de calor estacao x mes
+  const meses=[...new Set(ev.map(e=>e.Inicio.slice(0,7)))].sort(); const ini=M().inicio.slice(0,7), fim=M().fim.slice(0,7);
+  const todosM=[]; let [y,m]=ini.split("-").map(Number); while(true){ const k=`${y}-${String(m).padStart(2,"0")}`; todosM.push(k); if(k>=fim) break; m++; if(m>12){m=1;y++;} }
+  const z=S.meta.estacoes.map(e=>todosM.map(k=>ev.filter(v=>v.Estacao===e.codigo&&v.Inicio.startsWith(k)).length||null));
+  R("heat",[{type:"heatmap",x:todosM,y:S.meta.estacoes.map(e=>e.nome),z,colorscale:[[0,"#fbd3d3"],[1,"#a32020"]],xgap:2,ygap:2,
+    hovertemplate:"%{y} · %{x}: %{z} evento(s)<extra></extra>",colorbar:{thickness:10,title:{text:"eventos",side:"right"}}}],
+    {font:FONT,margin:{l:140,r:10,t:6,b:56},xaxis:{...AX,type:"category",tickangle:-45,nticks:24},yaxis:{...AX,autorange:"reversed"},plot_bgcolor:"#fafbfc"},CFG);
+  tabEventos();
+}
+function tabEventos(){
+  const ev=S.eventos[S.esc]||[], fe=$("#e-est").value, fc=$("#e-conc").value, q=$("#e-busca").value.toLowerCase();
+  const L=ev.filter(e=>(!fe||e.Estacao===fe)&&(!fc||e.Conclusao===fc)&&(!q||JSON.stringify(e).toLowerCase().includes(q)));
+  $("#e-cont").textContent=`${L.length} de ${ev.length} eventos`;
+  const dur=S.esc==="D"?"Duração (dias)":"Duração (dias)";
+  $("#e-tab").innerHTML=`<thead><tr><th>#</th><th>Estação</th><th>Início</th><th>Fim</th><th>${dur}</th><th>Conclusão</th><th>Tipo</th><th>p máx</th><th>Vazão média</th><th>Previsto LSTM</th><th>Esperado vizinhas</th><th>Período</th><th>Justificativa</th></tr></thead><tbody>`+
+    L.map((e,i)=>`<tr class="click" data-i="${ev.indexOf(e)}"><td>${e.N??i+1}</td><td><b>${e.Nome||nome(e.Estacao)}</b><br><span class="cod" style="color:#5f6670">${e.Estacao}</span></td><td class="data">${e.Inicio.replace(" 00:00","")}</td><td class="data">${e.Fim.replace(" 00:00","")}</td>
+    <td class="num">${fmt(e["Duracao (dias)"],S.esc==="D"?0:2)}</td><td><span class="tag ${classeConc(e.Conclusao)}">${e.Conclusao||""}</span></td><td>${e["Tipo (automatico)"]||""}</td>
+    <td class="num">${fmt(e["p max"],3)}</td><td class="num">${fmt(e["Vazao media (m3/s)"],0)}</td><td class="num">${fmt(e["Previsto LSTM (m3/s)"],0)}</td><td class="num">${fmt(e["Esperado vizinhas (m3/s)"],0)}</td>
+    <td>${e.Periodo||""}</td><td class="just">${e.Justificativa||""}</td></tr>`).join("")+"</tbody>";
+  document.querySelectorAll("#e-tab tr.click").forEach(r=>r.onclick=()=>{ const e=ev[+r.dataset.i];
+    const a=evDate(e.Inicio), b=evDate(e.Fim), pad=Math.max((b-a)*1.5, (S.esc==="D"?20:4)*864e5);
+    S.est=e.Estacao; S.zoom=[a-pad,b+pad]; irPara("serie"); });
+}
+
+/* ---------------- MONTANTE x JUSANTE ---------------- */
+async function mj(){
+  const [cm,cj]=$("#mj-par").value.split("|"); const sm=await serie(S.esc,cm), sj=await serie(S.esc,cj), x=tempos(sj);
+  const r=sj.vazao.map((v,i)=>v!=null&&sm.vazao[i]?v/sm.vazao[i]:null), ra=estObj(cj).area_km2/estObj(cm).area_km2;
+  const gl=sj.n>5000?"scattergl":"scatter";
+  const baixo=r.map(v=>v!=null&&v<0.9?v:null);
+  await R("mj",[
+    {type:gl,mode:"lines",x,y:sm.vazao,name:`Montante: ${nome(cm)}`,line:{color:CORES[0],width:1.5},yaxis:"y2",hovertemplate:"%{y:,.0f} m³/s<extra>Montante</extra>"},
+    {type:gl,mode:"lines",x,y:sj.vazao,name:`Jusante: ${nome(cj)}`,line:{color:CORES[1],width:1.5},yaxis:"y2",hovertemplate:"%{y:,.0f} m³/s<extra>Jusante</extra>"},
+    {type:gl,mode:"lines",x,y:r,name:"Razão jusante/montante",line:{color:"#1d2733",width:1.2},hovertemplate:"%{y:.2f}<extra>Razão</extra>"},
+    {type:gl,mode:"markers",x,y:baixo,name:"Razão < 0,9 (fora da tolerância de 10%)",marker:{color:"#ec4647",size:5},hoverinfo:"skip"}],
+    {font:FONT,margin:{l:64,r:16,t:10,b:40},hovermode:"x unified",legend:{orientation:"h",y:-0.1},
+     shapes:[{type:"line",xref:"paper",x0:0,x1:1,yref:"y",y0:1,y1:1,line:{color:"#ec4647",width:1.2}},
+             {type:"line",xref:"paper",x0:0,x1:1,yref:"y",y0:ra,y1:ra,line:{color:"#5f6670",width:1,dash:"dash"}}],
+     annotations:[{xref:"paper",x:1,yref:"y",y:ra,text:`razão de áreas ${fmt(ra)}`,showarrow:false,xanchor:"right",yanchor:"bottom",font:{size:11,color:"#5f6670"}}],
+     xaxis:{...AX,type:"date"},yaxis2:{...AX,domain:[.42,1],title:{text:"Vazão (m³/s)"}},yaxis:{...AX,domain:[0,.36],title:{text:"Razão"},range:[0.4,2]}},CFG);
+}
+
+/* ---------------- DESEMPENHO ---------------- */
+async function desemp(){
+  const m=M(), ks=["NSE","KGE","R2","RMSE","MAE","PBIAS","n"];
+  let h=`<thead><tr><th>Estação</th><th>Período</th>${ks.map(k=>`<th>${k==="PBIAS"?"PBIAS (%)":k==="RMSE"||k==="MAE"?k+" (m³/s)":k}</th>`).join("")}</tr></thead><tbody>`;
+  for(const e of S.meta.estacoes) for(const p of ["treino","validacao","teste"]){ const r=(m.metricas[e.codigo]||{})[p]; if(!r) continue;
+    h+=`<tr><td>${p==="treino"?`<b>${e.nome}</b> (${e.codigo})`:""}</td><td>${p==="validacao"?"validação":p}</td>${ks.map(k=>`<td class="num">${k==="n"?r.n.toLocaleString("pt-BR"):fmt(r[k],["RMSE","MAE","PBIAS"].includes(k)?1:3)}</td>`).join("")}</tr>`; }
+  $("#d-tab").innerHTML=h+"</tbody>";
+  const c=$("#d-est").value||S.est, s=await serie(S.esc,c), ox=[],oy=[];
+  for(const [a,b] of s.conjuntos.teste) for(let i=a;i<=b;i++) if(s.vazao[i]!=null&&s.previsto[i]!=null){ox.push(s.vazao[i]);oy.push(s.previsto[i]);}
+  const mx=Math.max(...ox,...oy), mn=Math.min(...ox,...oy);
+  await R("disp",[{type:ox.length>5000?"scattergl":"scatter",mode:"markers",x:ox,y:oy,marker:{color:CORES[0],size:5,opacity:.5},hovertemplate:"obs %{x:,.0f} · prev %{y:,.0f}<extra></extra>",showlegend:false},
+    {type:"scatter",mode:"lines",x:[mn,mx],y:[mn,mx],line:{color:"#5f6670",dash:"dash",width:1},hoverinfo:"skip",showlegend:false}],
+    {font:FONT,margin:{l:64,r:16,t:10,b:50},xaxis:{...AX,title:{text:"Observado (m³/s)"}},yaxis:{...AX,title:{text:"Previsto LSTM (m³/s)"},scaleanchor:"x"}},CFG);
+}
+
+/* ---------------- SOBRE ---------------- */
+async function sobre(){
+  const m=M();
+  $("#downs").innerHTML=Object.entries(S.meta.escalas).map(([k,v])=>`<p><b>${v.nome}</b> (${v.inicio} a ${v.fim})<br>`+
+    v.downloads.map(d=>`<a href="${d.arquivo}" download>${d.arquivo.split("/").pop()}</a> <span class="legenda-p">(${fmt(d.mb,1)} MB)</span>`).join("<br>")+"</p>").join("");
+  $("#par").innerHTML="<tbody>"+m.parametros.map(([a,b])=>`<tr><td>${a}</td><td>${b}</td></tr>`).join("")+"</tbody>";
+}
+init().catch(e=>{document.querySelector("main").innerHTML=`<div class="card carregando">Erro ao carregar os dados: ${e.message}</div>`;});
+</script>
+</body>
+</html>

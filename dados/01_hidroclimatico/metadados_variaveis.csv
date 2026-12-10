@@ -1,0 +1,23 @@
+variavel,unidade,fonte,descricao,agregacao_espacial
+data_hora_utc,-,-,"Fim do intervalo horário, UTC sem horário de verão",média ponderada pela fração da célula dentro da bacia (grade nativa do produto)
+data_hora_local,-,-,data_hora_utc -4 h,média ponderada pela fração da célula dentro da bacia (grade nativa do produto)
+precip_era5land_mm,mm h-1,ERA5-Land,total_precipitation_hourly; acumulado da hora anterior,média ponderada pela fração da célula dentro da bacia (grade nativa do produto)
+precip_imerg_mm,mm h-1,IMERG V07 Final,média das 2 meias-horas da hora anterior,média ponderada pela fração da célula dentro da bacia (grade nativa do produto)
+precip_gsmap_mm,mm h-1,GSMaP v8,hourlyPrecipRate da hora anterior,média ponderada pela fração da célula dentro da bacia (grade nativa do produto)
+temp_c,°C,ERA5-Land,"temperature_2m, instantânea",média ponderada pela fração da célula dentro da bacia (grade nativa do produto)
+temp_orvalho_c,°C,ERA5-Land,"dewpoint_temperature_2m, instantânea",média ponderada pela fração da célula dentro da bacia (grade nativa do produto)
+umidade_relativa_pct,%,ERA5-Land,"100·ea/es (Tetens), por pixel",média ponderada pela fração da célula dentro da bacia (grade nativa do produto)
+vento_10m_ms,m s-1,ERA5-Land,"√(u²+v²) a 10 m, instantâneo",média ponderada pela fração da célula dentro da bacia (grade nativa do produto)
+vento_2m_ms,m s-1,ERA5-Land,vento a 2 m pelo perfil log da FAO-56,média ponderada pela fração da célula dentro da bacia (grade nativa do produto)
+pressao_kpa,kPa,ERA5-Land,surface_pressure,média ponderada pela fração da célula dentro da bacia (grade nativa do produto)
+rad_oc_desc_wm2,W m-2,ERA5-Land,"radiação de onda curta incidente, média da hora anterior",média ponderada pela fração da célula dentro da bacia (grade nativa do produto)
+rad_ol_desc_wm2,W m-2,ERA5-Land,"radiação de onda longa incidente, média da hora anterior",média ponderada pela fração da célula dentro da bacia (grade nativa do produto)
+rad_liquida_mjm2,MJ m-2 h-1,ERA5-Land,saldo de radiação (curta + longa) da hora anterior,média ponderada pela fração da célula dentro da bacia (grade nativa do produto)
+evap_total_era5land_mm,mm h-1,ERA5-Land,evapotranspiração real modelada (positivo = perda),média ponderada pela fração da célula dentro da bacia (grade nativa do produto)
+etp_era5land_mm,mm h-1,ERA5-Land,potential_evaporation_hourly (tende a superestimar),média ponderada pela fração da célula dentro da bacia (grade nativa do produto)
+etp_fao56_mm,mm h-1,derivada do ERA5-Land,"FAO-56 Penman-Monteith horário por pixel, G=0,1Rn dia/0,5Rn noite, ≥0",média ponderada pela fração da célula dentro da bacia (grade nativa do produto)
+vazao_m3s,m3 s-1,ANA – vazão telemétrica,vazão média da hora anterior,"média dos registros de 15 min de (t−1h, t]"
+vazao_mm,mm h-1,ANA – vazão telemétrica,"vazao_m3s × 3,6 / área (km²)","média dos registros de 15 min de (t−1h, t]"
+vazao_n_registros,-,ANA – vazão telemétrica,nº de registros de 15 min válidos na hora (0–4),contagem
+vazao_qualidade_max,código,ANA – QualidadeVazao,maior código de qualidade da hora,máximo
+vazao_status_min,código,ANA – StatusAnaliseVazao,menor código de status de análise da hora,mínimo

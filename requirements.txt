@@ -1,0 +1,11 @@
+numpy
+pandas>=2.0
+scipy
+pyyaml
+torch>=2.0
+plotly>=5.24
+dash>=2.11
+matplotlib
+openpyxl
+# opcional: ler bacias em .shp/.gpkg (no Colab ja' vem instalado)
+geopandas

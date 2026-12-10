@@ -1,0 +1,55 @@
+# =============================================================================
+# config.yaml -- caminhos e formato dos seus dados
+# -----------------------------------------------------------------------------
+# Caminhos relativos sao resolvidos a partir da pasta "raiz".
+# No Colab, troque raiz para a pasta do seu Drive, p.ex.:
+#   raiz: /content/drive/MyDrive/CAMELS-Horario_Brasil
+# Para rodar com os dados sinteticos de exemplo, deixe raiz: dados_exemplo
+# =============================================================================
+
+raiz: dados_exemplo
+
+# Frequencia de trabalho (pandas): "D" = diario, "h" = horario.
+# A vazao telemetrica e as series do GEE sao reamostradas para esta frequencia.
+frequencia: "D"
+
+# ---- Vazao telemetrica: 1 arquivo por estacao ----------------------------------
+vazao:
+  pasta: vazao
+  padrao_arquivo: "{codigo}_VazaoTelemetrica.csv"   # {codigo} = codigo da estacao
+  coluna_tempo: null      # null = detectar automaticamente (datahora, data, date, time...)
+  coluna_valor: null      # null = detectar (vazao, q, discharge, valor...)
+  separador: null         # null = detectar ("," ou ";")
+  decimal: "."
+  agregacao: mean         # como reamostrar sub-horario -> frequencia (mean/median)
+
+# ---- Series hidroclimatologicas extraidas do GEE --------------------------------
+# Dois formatos aceitos:
+#  (a) 1 arquivo por estacao/bacia  -> use padrao_arquivo com {codigo}
+#  (b) 1 arquivo unico com todas    -> use arquivo_unico + coluna_id
+gee:
+  pasta: gee
+  padrao_arquivo: "{codigo}_GEE.csv"
+  arquivo_unico: null
+  coluna_id: null
+  coluna_tempo: null      # aceita 'date', 'data', 'system:time_start' (ms) ...
+  variaveis: null         # null = todas as numericas; ou lista, p.ex. [precipitation, temperature_2m]
+  variavel_chuva: null    # null = detectar (precipitation, precip, chirps, prcp, total_precipitation...)
+  # agregacao por variavel ao reamostrar (padrao: soma p/ chuva, media p/ o resto)
+  agregacao: {}
+
+# ---- Metadados das estacoes ------------------------------------------------------
+# Colunas esperadas: codigo, nome, lat, lon, area_km2 (opcional), codigo_jusante (opcional)
+# codigo_jusante = codigo da estacao imediatamente a jusante (vazio se for exutorio)
+estacoes: estacoes.csv
+
+# ---- Poligonos das bacias (GeoJSON, .shp ou .gpkg) -------------------------------
+# Precisa de um atributo com o codigo da estacao (coluna_codigo).
+bacias: bacias.geojson
+bacias_coluna_codigo: codigo
+
+# ---- Saida ------------------------------------------------------------------------
+pasta_resultados: resultados
+
+# ---- Rotulos de anomalia (opcional; so existem nos dados sinteticos) -----------
+gabarito: gabarito
