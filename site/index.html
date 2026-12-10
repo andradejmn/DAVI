@@ -115,7 +115,7 @@ td.data{white-space:nowrap}
 
   <!-- EVENTOS -->
   <section class="aba" id="aba-eventos">
-    <div class="card"><h2>Eventos por estação e mês</h2><p class="nota">Número de eventos que começam em cada mês.</p><div id="heat" style="height:260px"></div></div>
+    <div class="card"><h2>Onde e quando há mais anomalias</h2><p class="nota">% dos passos com dado sinalizados como anômalos em cada mês. Clique numa célula para abrir aquele mês na série temporal. Cinza = mês sem dado.</p><div id="heat" style="height:280px"></div></div>
     <div class="card"><h2>Eventos anômalos</h2>
       <p class="nota">Clique numa linha para abrir o evento na série temporal. A planilha completa (com zoom e coluna para validação do analista) está em "Sobre e downloads".</p>
       <div class="ctl">
@@ -364,13 +364,25 @@ async function abaEventos(){
   const ev=await carregaEventos();
   const concs=[...new Set(ev.map(e=>e.Conclusao))].sort(), cur=$("#e-conc").value;
   $("#e-conc").innerHTML=`<option value="">todas</option>`+concs.map(c=>`<option ${c===cur?"selected":""}>${c}</option>`).join("");
-  // mapa de calor estacao x mes
-  const meses=[...new Set(ev.map(e=>e.Inicio.slice(0,7)))].sort(); const ini=M().inicio.slice(0,7), fim=M().fim.slice(0,7);
-  const todosM=[]; let [y,m]=ini.split("-").map(Number); while(true){ const k=`${y}-${String(m).padStart(2,"0")}`; todosM.push(k); if(k>=fim) break; m++; if(m>12){m=1;y++;} }
-  const z=S.meta.estacoes.map(e=>todosM.map(k=>ev.filter(v=>v.Estacao===e.codigo&&v.Inicio.startsWith(k)).length||null));
-  R("heat",[{type:"heatmap",x:todosM,y:S.meta.estacoes.map(e=>e.nome),z,colorscale:[[0,"#fbd3d3"],[1,"#a32020"]],xgap:2,ygap:2,
-    hovertemplate:"%{y} · %{x}: %{z} evento(s)<extra></extra>",colorbar:{thickness:10,title:{text:"eventos",side:"right"}}}],
-    {font:FONT,margin:{l:140,r:10,t:6,b:56},xaxis:{...AX,type:"category",tickangle:-45,nticks:24},yaxis:{...AX,autorange:"reversed"},plot_bgcolor:"#fafbfc"},CFG);
+  // mapa de calor estacao x mes: % de passos sinalizados (como no app)
+  const ests=S.meta.estacoes, series=await Promise.all(ests.map(e=>serie(S.esc,e.codigo)));
+  const x0=tempos(series[0]), meses=[], idxMes=[];
+  let atual=null;
+  x0.forEach((t,i)=>{ const d=new Date(t), k=d.getUTCFullYear()*12+d.getUTCMonth(); if(k!==atual){atual=k; meses.push(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),1)); idxMes.push(i);} });
+  idxMes.push(x0.length);
+  const z=series.map(s=>{ const an=new Uint8Array(s.n); for(const [a,b] of s.anomalia) for(let k=a;k<=b;k++) an[k]=1;
+    return meses.map((_,m)=>{ let v=0,c=0; for(let i=idxMes[m];i<idxMes[m+1];i++) if(s.vazao[i]!=null){v++; c+=an[i];} return v?100*c/v:null; }); });
+  const zmax=Math.max(5,...z.flat().filter(v=>v!=null));
+  const RAMPA=[[0,"#f0efec"],[0.12,"#cde2fb"],[0.3,"#9ec5f4"],[0.5,"#5598e7"],[0.7,"#2a78d6"],[0.85,"#1c5cab"],[1,"#0d366b"]];
+  await R("heat",[{type:"heatmap",x:meses,y:ests.map(e=>e.nome),z,colorscale:RAMPA,zmin:0,zmax,xgap:1,ygap:2,
+      colorbar:{title:{text:"% do mês",side:"right"},thickness:12},hoverongaps:false,
+      hovertemplate:"%{y}<br>%{x|%b/%Y}: %{z:.1f}% anômalo<extra></extra>"}],
+    {font:{...FONT,color:APP.tinta},paper_bgcolor:APP.sup,plot_bgcolor:"#cfcdc4",hovermode:"closest",margin:{l:140,r:10,t:10,b:36},
+     xaxis:{type:"date",showgrid:false,linecolor:APP.eixo,tickcolor:APP.eixo,tickfont:{color:APP.tinta2},tickformat:"%b\n%Y",dtick:"M3"},
+     yaxis:{type:"category",showgrid:false,autorange:"reversed",tickfont:{color:APP.tinta2}}});
+  const hm=$("#heat"); if(!hm._clique){ hm._clique=true; hm.on("plotly_click",ev=>{ const p=ev.points[0]; const e=ests.find(q=>q.nome===p.y); if(!e) return;
+    const d=new Date(p.x), a=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),1), b=Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,1);
+    S.est=e.codigo; S.zoom=[a,b]; irPara("serie"); }); }
   tabEventos();
 }
 function tabEventos(){
