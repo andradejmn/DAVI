@@ -3,3 +3,4 @@ pandas>=2.0
 scipy
 pyyaml
 openpyxl
+plotly>=5.24
