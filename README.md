@@ -24,7 +24,9 @@ tabela de eventos (clique -> abre o evento na serie), montante x jusante, desemp
 
 **Publicar pela 1a vez**
 1. Crie o repositorio no GitHub (p.ex. `hidroanomalias-roraima`) e envie esta pasta:
+   (o upload pelo site do GitHub nao aceita arquivos > 25 MB, como `simulacao_h.csv`; use git ou GitHub Desktop)
    ```bash
+   git init -b main && git add -A && git commit -m "versao inicial"
    git remote add origin https://github.com/<usuario-ou-org>/hidroanomalias-roraima.git
    git push -u origin main
    ```
