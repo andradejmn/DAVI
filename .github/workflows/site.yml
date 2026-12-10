@@ -1,4 +1,4 @@
-# Sentinela Hidrico: gera o site estatico (scripts/gerar_site.py) e publica no GitHub Pages a cada push na main.
+# DAVI: gera o site estatico (scripts/gerar_site.py) e publica no GitHub Pages a cada push na main.
 # Ative uma vez: Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
 name: Publicar site
 

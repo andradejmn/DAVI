@@ -1,4 +1,4 @@
-# Sentinela Hídrico
+# DAVI – Detecção de Anomalias em Vazão Inteligente
 
 Deteccao de anomalias em dados telemetricos de vazao (ANA). Pacote Python: `hidroanomalias`.
 
@@ -25,16 +25,16 @@ tabela de eventos (clique -> abre o evento na serie), montante x jusante, desemp
 - Ver localmente: `python scripts/gerar_site.py && python -m http.server -d _site 8000` -> http://localhost:8000
 
 **Publicar pela 1a vez**
-1. Crie o repositorio no GitHub (`sentinela-hidrico`) e envie esta pasta:
+1. Crie o repositorio no GitHub (`DAVI`) e envie esta pasta:
    (o upload pelo site do GitHub nao aceita arquivos > 25 MB, como `simulacao_h.csv`; use git ou GitHub Desktop)
    ```bash
    git init -b main && git add -A && git commit -m "versao inicial"
-   git remote add origin https://github.com/<usuario-ou-org>/sentinela-hidrico.git
+   git remote add origin https://github.com/andradejmn/DAVI.git
    git push -u origin main
    ```
 2. No repositorio: **Settings -> Pages -> Build and deployment -> Source: GitHub Actions**.
 3. Aba **Actions** -> "Publicar site" -> *Run workflow* (ou faca qualquer push). Em ~1 min o site fica em
-   `https://<usuario-ou-org>.github.io/sentinela-hidrico/`.
+   `https://andradejmn.github.io/DAVI/`.
 
 **Atualizar o site:** rode a analise de novo (app ou `rodar_diario.py` / `rodar_horario.py`), exporte pelo app a
 simulacao (CSV) e o relatorio de eventos (Excel) com os mesmos nomes em `resultados_roraima/` e
