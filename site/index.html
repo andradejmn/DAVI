@@ -92,11 +92,13 @@ td.data{white-space:nowrap}
     <div class="card">
       <div class="ctl">
         <label>Estação <select id="s-est"></select></label>
-        <span class="seg" id="s-per"><button data-v="1m">1 mês</button><button data-v="6m">6 meses</button><button data-v="1a">1 ano</button><button data-v="tudo" class="on">Tudo</button></span>
+        <span class="seg" id="s-per"><button data-v="teste" class="on">Período de teste</button><button data-v="1m">1 mês</button><button data-v="6m">6 meses</button><button data-v="1a">1 ano</button><button data-v="tudo">Tudo</button></span>
         <span class="seg" id="s-esc"><button data-v="lin" class="on">Linear</button><button data-v="log">Log</button></span>
-        <span class="legenda-p">Faixa vermelha = região anômala · faixa cinza = tolerância do LSTM · amarelo no eixo = suspeito segundo a ANA</span>
       </div>
-      <div id="serie" style="height:720px"></div>
+      <p class="nota">Sombreado laranja = região anômala · pontos laranja = passos sinalizados · losango violeta = suspeito segundo a ANA · faixa azul = tolerância do LSTM. O painel de baixo usa a escala de surpresa: cada marca é 10× mais rara que a anterior (0,9 → 0,99 → 0,999). Arraste a régua embaixo para navegar; o eixo da vazão acompanha o zoom.</p>
+      <div>
+      </div>
+      <div id="serie" style="height:780px"></div>
     </div>
   </section>
 
@@ -273,45 +275,70 @@ function banda(x,lo,hi){ // poligonos fechados por trecho continuo (sem ligar la
     ix.forEach(k=>{bx.push(x[k]);by.push(hi[k]);}); ix.slice().reverse().forEach(k=>{bx.push(x[k]);by.push(lo[k]);}); bx.push(null);by.push(null); }
   return {x:bx,y:by};
 }
+const APP={sup:"#fcfcfb",tinta:"#0b0b0b",tinta2:"#52514e",apagado:"#898781",grade:"#e1e0d9",eixo:"#c3c2b7",
+  azul:"#2a78d6",laranja:"#eb6834",aqua:"#1baf7a",violeta:"#6250d6",amarelo:"#eda100",faixa:"rgba(42,120,214,0.16)",sombra:"rgba(235,104,52,0.13)"};
+const surpresa=p=>p==null?null:-Math.log10(1-Math.min(Math.max(p,0),1-1e-4));
 async function abaSerie(){
   $("#s-est").value=S.est;
-  const s=await serie(S.esc,S.est), x=tempos(s), gl=s.n>5000?"scattergl":"scatter", log=segVal("#s-esc")==="log";
-  const un=s.passo_h>=24?"mm/dia":"mm/h";
+  const s=await serie(S.esc,S.est), x=tempos(s), n=s.n, gl=n>20000?"scattergl":"scatter", log=segVal("#s-esc")==="log";
+  const m=M(), lim=m.limiar||0.99, dp=x[1]-x[0], un=s.passo_h>=24?"mm/dia":"mm/h", dec=s.passo_h>=24?1:2;
+  const AXA={gridcolor:APP.grade,linecolor:APP.eixo,tickcolor:APP.eixo,tickfont:{color:APP.tinta2},zeroline:false,title:{font:{size:11,color:APP.tinta2}}};
   const tr=[
-    {type:"bar",x,y:s.chuva,name:"Chuva IMERG",marker:{color:CORES[0]},yaxis:"y3",hovertemplate:"%{y:.1f} "+un+"<extra>Chuva</extra>"},
-    {type:"scatter",mode:"lines",...banda(x,s.lo,s.hi),fill:"toself",fillcolor:"rgba(120,130,140,.22)",line:{width:0,color:"rgba(0,0,0,0)"},name:"Tolerância LSTM",hoverinfo:"skip",yaxis:"y2"},
-    {type:gl,mode:"lines",x,y:s.q_ref,name:"Esperado pelas vizinhas",line:{color:"#00a383",width:1.5,dash:"dot"},yaxis:"y2",hovertemplate:"%{y:,.0f} m³/s<extra>Vizinhas</extra>"},
-    {type:gl,mode:"lines",x,y:s.previsto,name:"Previsto LSTM",line:{color:CORES[1],width:1.5},yaxis:"y2",hovertemplate:"%{y:,.0f} m³/s<extra>Previsto</extra>"},
-    {type:gl,mode:"lines",x,y:s.vazao,name:"Observado",line:{color:"#1d2733",width:2},yaxis:"y2",hovertemplate:"%{y:,.1f} m³/s<extra>Observado</extra>"},
-    {type:gl,mode:"lines",x,y:s.p,name:"p anomalia",line:{color:"#b42f30",width:1.5},yaxis:"y",hovertemplate:"%{y:.3f}<extra>p</extra>",showlegend:false}];
-  const shapes=[...faixas(s.anomalia,x,"paper","rgba(236,70,71,.30)"),
-    ...s.indicador.map(([a,b])=>({type:"rect",xref:"x",yref:"paper",x0:x[a],x1:x[b]+(x[1]-x[0]),y0:0,y1:.012,fillcolor:"#f2a600",line:{width:0}})),
-    {type:"line",xref:"paper",yref:"y",x0:0,x1:1,y0:.99,y1:.99,line:{color:"#b42f30",width:1,dash:"dash"}}];
-  // divisorias treino/validacao/teste
-  const ann=[];
-  for(const [k,nm] of [["treino","treino"],["validacao","validação"],["teste","teste"]]) for(const [a,b] of s.conjuntos[k]) if(b-a>s.n*0.03){
-    ann.push({x:x[Math.floor((a+b)/2)],y:1.0,yref:"paper",xref:"x",text:nm,showarrow:false,font:{size:11,color:"#5f6670"},yanchor:"bottom"});
-    if(a>0) shapes.push({type:"line",xref:"x",yref:"paper",x0:x[a],x1:x[a],y0:0,y1:1,line:{color:"#9aa3ad",width:1,dash:"dot"}}); }
+    {type:"bar",x,y:s.chuva,name:"chuva (IMERG)",marker:{color:APP.aqua,line:{width:0}},yaxis:"y3",hovertemplate:`%{y:.${dec}f} ${un}`},
+    {type:"scatter",mode:"lines",...banda(x,s.lo,s.hi),fill:"toself",fillcolor:APP.faixa,line:{width:0,color:"rgba(0,0,0,0)"},name:`faixa ${(lim*100).toFixed(1).replace(".",",")}%`,hoverinfo:"skip",yaxis:"y2"},
+    {type:gl,mode:"lines",x,y:s.previsto,name:"previsto",line:{color:APP.azul,width:1.6},yaxis:"y2",hovertemplate:"%{y:,.1f}"},
+    {type:gl,mode:"lines",x,y:s.q_ref,name:"esperado pelas vizinhas",line:{color:APP.aqua,width:1.3,dash:"dash"},yaxis:"y2",hovertemplate:"vizinhas %{y:,.1f}"},
+    {type:gl,mode:"lines",x,y:s.vazao,name:"observado",line:{color:APP.tinta,width:1.1},yaxis:"y2",hovertemplate:"%{y:,.1f}"}];
+  // pontos sinalizados e indicador da ANA
+  const px=[],py=[],pc=[]; for(const [a,b] of s.anomalia) for(let k=a;k<=b;k++) if(s.vazao[k]!=null){px.push(x[k]);py.push(s.vazao[k]);pc.push(s.p[k]);}
+  if(px.length) tr.push({type:gl,mode:"markers",x:px,y:py,customdata:pc,name:"sinalizado",yaxis:"y2",
+    marker:{size:8,color:APP.laranja,line:{width:1.5,color:APP.sup}},hovertemplate:"p=%{customdata:.3f}"});
+  const ix=[],iy=[]; for(const [a,b] of s.indicador) for(let k=a;k<=b;k++) if(s.vazao[k]!=null){ix.push(x[k]);iy.push(s.vazao[k]);}
+  if(ix.length) tr.push({type:gl,mode:"markers",x:ix,y:iy,name:"indicador de qualidade da fonte",yaxis:"y2",
+    marker:{size:9,symbol:"diamond-open",color:APP.violeta,line:{width:1.5,color:APP.violeta}},hoverinfo:"skip"});
+  // probabilidades na escala de surpresa
+  for(const [k,cor,nome,w] of [["p_metodo",APP.azul,"método",1],["p_espacial",APP.aqua,"montante/jusante",1],["p_regras",APP.violeta,"regras",1],["p_regional",APP.amarelo,"vizinhas",1],["p",APP.laranja,"final",1.8]]){
+    const v=s[k]; if(!v||!v.some(z=>z>0)) continue;
+    tr.push({type:gl,mode:"lines",x,y:v.map(surpresa),customdata:v,name:`p ${nome}`,line:{color:cor,width:w},yaxis:"y",hovertemplate:"p=%{customdata:.4f}"}); }
+  // regioes anomalas: eventos da planilha (como no app), sombreando vazao e probabilidade
+  const ev=(await carregaEventos()).filter(e=>e.Estacao===S.est), shapes=[];
+  for(const e of ev.slice(0,400)) for(const yr of ["y2 domain","y domain"])
+    shapes.push({type:"rect",xref:"x",yref:yr,x0:evDate(e.Inicio)-dp/2,x1:evDate(e.Fim)+dp/2,y0:0,y1:1,fillcolor:APP.sombra,line:{width:0},layer:"below"});
+  const yl=surpresa(lim);
+  shapes.push({type:"line",xref:"paper",yref:"y",x0:0,x1:1,y0:yl,y1:yl,line:{color:APP.apagado,dash:"dash",width:1}});
+  const ann=[{xref:"paper",yref:"paper",x:0,y:.97,yanchor:"bottom",xanchor:"left",text:"Chuva (GEE)",showarrow:false,font:{size:11,color:APP.tinta2}},
+    {xref:"paper",yref:"paper",x:0,y:.77,yanchor:"bottom",xanchor:"left",text:"Vazão",showarrow:false,font:{size:11,color:APP.tinta2}},
+    {xref:"paper",yref:"paper",x:0,y:.30,yanchor:"bottom",xanchor:"left",text:"Probabilidade de anomalia",showarrow:false,font:{size:11,color:APP.tinta2}},
+    {xref:"paper",yref:"y",x:0.005,y:yl,yanchor:"bottom",xanchor:"left",text:`limiar ${String(lim).replace(".",",")}`,showarrow:false,font:{size:11,color:APP.apagado}}];
+  // janela inicial
   let rng=null; const per=segVal("#s-per");
-  if(S.zoom) rng=S.zoom; else if(per!=="tudo"){ const d={"1m":31,"6m":183,"1a":366}[per]*864e5; rng=[x[x.length-1]-d,x[x.length-1]]; }
-  const lay={font:FONT,margin:{l:64,r:16,t:30,b:40},hovermode:"x unified",showlegend:true,legend:{orientation:"h",y:-0.07},annotations:ann,shapes,
-    xaxis:{...AX,type:"date",range:rng||undefined,hoverformat:s.passo_h>=24?"%d/%m/%Y":"%d/%m/%Y %Hh"},
-    yaxis3:{...AX,domain:[.80,1],title:{text:"Chuva ("+un+")"},autorange:"reversed",fixedrange:true},
-    yaxis2:{...AX,domain:[.25,.76],title:{text:"Vazão (m³/s)"},type:log?"log":"linear"},
-    yaxis:{...AX,domain:[0,.20],title:{text:"p anomalia"},range:[0,1.02],fixedrange:true}};
-  const fitY=r=>{ if(!r) return {"yaxis2.autorange":true,"yaxis3.autorange":"reversed"};
-    const t0=+new Date(r[0]), t1=+new Date(r[1]), dp=x[1]-x[0];
-    const i0=Math.max(0,Math.floor((t0-x[0])/dp)), i1=Math.min(s.n-1,Math.ceil((t1-x[0])/dp));
+  if(S.zoom) rng=S.zoom;
+  else if(per==="teste"){ const t=s.conjuntos.teste; if(t.length) rng=[x[t[0][0]],x[t[t.length-1][1]]]; }
+  else if(per!=="tudo"){ const d={"1m":31,"6m":183,"1a":366}[per]*864e5; rng=[x[n-1]-d,x[n-1]]; }
+  const fitY=r=>{ const t0=r?+new Date(r[0]):x[0], t1=r?+new Date(r[1]):x[n-1];
+    const i0=Math.max(0,Math.floor((t0-x[0])/dp)), i1=Math.min(n-1,Math.ceil((t1-x[0])/dp));
     let lo=Infinity,hi=-Infinity,cm=0;
-    for(let i=i0;i<=i1;i++){ for(const v of [s.vazao[i],s.previsto[i],s.q_ref[i],s.hi[i],s.lo[i]]) if(v!=null&&(!log||v>0)){ if(v<lo)lo=v; if(v>hi)hi=v; } if(s.chuva[i]>cm) cm=s.chuva[i]; }
+    for(let i=i0;i<=i1;i++){ for(const v of [s.vazao[i],s.previsto[i]]) if(v!=null&&(!log||v>0)){ if(v<lo)lo=v; if(v>hi)hi=v; } if(s.chuva[i]>cm) cm=s.chuva[i]; }
     if(!isFinite(lo)) return {};
-    const pad=(hi-lo)*0.08||hi*0.05||1;
-    return {"yaxis2.range":log?[Math.log10(lo*0.9),Math.log10(hi*1.1)]:[Math.max(0,lo-pad),hi+pad],"yaxis3.range":[Math.max(cm*1.1,1),0],"yaxis3.autorange":false}; };
-  Object.assign(lay.yaxis2,rng?{range:fitY(rng)["yaxis2.range"]}:{}); if(rng){ lay.yaxis3.range=fitY(rng)["yaxis3.range"]; lay.yaxis3.autorange=false; }
-  await R("serie",tr,lay,CFG);
+    const pad=(hi-lo)*0.08||hi*0.1||1;
+    return {"yaxis2.range":log?[Math.log10(lo/1.15),Math.log10(hi*1.15)]:[Math.max(lo-pad,0),hi+pad],"yaxis3.range":[Math.max(cm*1.05,0.5),0]}; };
+  const f0=fitY(rng);
+  const e=estObj(S.est);
+  const lay={paper_bgcolor:APP.sup,plot_bgcolor:APP.sup,font:{...FONT,color:APP.tinta},hovermode:"x unified",hoverlabel:{bgcolor:"white",font:{color:APP.tinta}},
+    margin:{l:64,r:20,t:92,b:30},showlegend:true,legend:{orientation:"h",yanchor:"bottom",y:1.0,x:0,font:{size:11},bgcolor:"rgba(0,0,0,0)",traceorder:"normal"},
+    title:{text:`${e.nome} (${e.codigo}) – ${m.rotulo||"LSTM"}`,x:0.005,xanchor:"left",y:0.995,yanchor:"top",font:{size:15}},
+    annotations:ann,shapes,
+    xaxis:{type:"date",showgrid:false,linecolor:APP.eixo,tickcolor:APP.eixo,tickfont:{color:APP.tinta2},zeroline:false,range:rng||undefined,
+      hoverformat:s.passo_h>=24?"%d/%m/%Y":"%d/%m/%Y %Hh",rangeslider:{visible:true,thickness:0.05,bgcolor:"#f0efec"},anchor:"y"},
+    yaxis3:{...AXA,type:"linear",domain:[.81,.97],title:{...AXA.title,text:un},autorange:false,range:f0["yaxis3.range"]||[1,0],fixedrange:true},
+    yaxis2:{...AXA,type:log?"log":"linear",domain:[.34,.765],title:{...AXA.title,text:"m³/s"},autorange:!f0["yaxis2.range"],range:f0["yaxis2.range"]},
+    yaxis:{...AXA,type:"linear",domain:[0,.295],title:{...AXA.title,text:"p (escala de surpresa)"},range:[0,4.1],fixedrange:true,
+      tickvals:[0,1,2,3,4],ticktext:["0","0,9","0,99","0,999","0,9999"]}};
+  await R("serie",tr,lay);
   const el=$("#serie"); el._fitY=fitY;
   if(!el._ouvinte){ el._ouvinte=true; el.on("plotly_relayout",ev=>{
-    if(ev["xaxis.range[0]"]) Plotly.relayout(el,el._fitY([ev["xaxis.range[0]"],ev["xaxis.range[1]"]]));
+    if(ev["xaxis.range[0]"]!==undefined) Plotly.relayout(el,el._fitY([ev["xaxis.range[0]"],ev["xaxis.range[1]"]]));
+    else if(Array.isArray(ev["xaxis.range"])) Plotly.relayout(el,el._fitY(ev["xaxis.range"]));
     else if(ev["xaxis.autorange"]) Plotly.relayout(el,el._fitY(null)); }); }
 }
 
@@ -376,7 +403,7 @@ async function mj(){
      shapes:[{type:"line",xref:"paper",x0:0,x1:1,yref:"y",y0:1,y1:1,line:{color:"#ec4647",width:1.2}},
              {type:"line",xref:"paper",x0:0,x1:1,yref:"y",y0:ra,y1:ra,line:{color:"#5f6670",width:1,dash:"dash"}}],
      annotations:[{xref:"paper",x:1,yref:"y",y:ra,text:`razão de áreas ${fmt(ra)}`,showarrow:false,xanchor:"right",yanchor:"bottom",font:{size:11,color:"#5f6670"}}],
-     xaxis:{...AX,type:"date"},yaxis2:{...AX,domain:[.42,1],title:{text:"Vazão (m³/s)"}},yaxis:{...AX,domain:[0,.36],title:{text:"Razão"},range:[0.4,2]}},CFG);
+     xaxis:{...AX,type:"date"},yaxis2:{...AX,type:"linear",domain:[.42,1],title:{text:"Vazão (m³/s)"}},yaxis:{...AX,type:"linear",domain:[0,.36],title:{text:"Razão"},range:[0.4,2]}},CFG);
 }
 
 /* ---------------- DESEMPENHO ---------------- */

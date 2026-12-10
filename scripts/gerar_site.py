@@ -223,8 +223,10 @@ def main():
                 "n": len(idx),
                 "vazao": _arred(g["vazao"], 1), "previsto": _arred(g["previsto"], 1),
                 "lo": _arred(g["lo"], 1), "hi": _arred(g["hi"], 1), "q_ref": _arred(g["q_ref"], 1),
-                "p": _arred(g["p_anomalia"], 3), "p_metodo": _arred(g["p_metodo"], 3),
-                "p_espacial": _arred(g["p_espacial"], 3),
+                "p": _arred(g["p_anomalia"], 4), "p_metodo": _arred(g["p_metodo"], 4),
+                "p_espacial": _arred(g["p_espacial"], 4),
+                "p_regras": _arred(g["p_regras"], 4) if "p_regras" in g else None,
+                "p_regional": _arred(g["p_regional"], 4) if "p_regional" in g else None,
                 "chuva": _arred(cl[CHUVA], 2), "etp": _arred(cl[ETP], 2),
                 "anomalia": segmentos(g["anomalia"].fillna(False).astype(bool)),
                 "indicador": segmentos(g["indicador"].fillna(False).astype(bool)),
@@ -246,6 +248,12 @@ def main():
                     shutil.copy(p, os.path.join(out, "downloads"))
                     m_esc["downloads"].append({"arquivo": "downloads/" + os.path.basename(p),
                                                "mb": round(os.path.getsize(p) / 1e6, 1)})
+        pdict = dict(parametros)
+        try:
+            m_esc["limiar"] = float(pdict.get("deteccao: limiar", 0.99))
+        except ValueError:
+            m_esc["limiar"] = 0.99
+        m_esc["rotulo"] = pdict.get("Analise", "")
         meta["escalas"][esc] = m_esc
         print(f"escala {esc}: {len(eventos)} eventos, {sim.estacao.nunique()} estacoes")
 
