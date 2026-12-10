@@ -1,0 +1,103 @@
+# DAVI: roda a simulacao (treino + deteccao) no GitHub e republica o site.
+# Uso: aba Actions -> "Rodar simulacao" -> Run workflow (escolha escala, metodo e modo).
+# Servidor gratuito do GitHub: CPU (sem GPU), 4 nucleos, 16 GB, ate' 6 h por execucao.
+#   diaria ~2-5 min | horaria rapida ~20-40 min | horaria completa: horas (prefira o Colab com GPU)
+name: Rodar simulacao
+
+on:
+  workflow_dispatch:
+    inputs:
+      escala:
+        description: "Escala de tempo"
+        type: choice
+        options: [ambas, D, h]
+        default: ambas
+      metodo:
+        description: "Metodo (id registrado em hidroanomalias/metodos, p.ex. lstm, mediana_mad)"
+        type: string
+        default: lstm
+      modo:
+        description: "individual = 1 modelo por estacao | grupo = 1 modelo global"
+        type: choice
+        options: [individual, grupo]
+        default: individual
+      horario_completo:
+        description: "Horario com os parametros completos do config (lento na CPU)"
+        type: boolean
+        default: false
+      parametros:
+        description: 'Parametros extras do metodo em JSON (opcional), p.ex. {"epocas": 50}'
+        type: string
+        default: ""
+      publicar:
+        description: "Gravar os resultados no repositorio e republicar o site"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: simulacao
+  cancel-in-progress: false
+
+jobs:
+  simular:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      ESCALA: ${{ inputs.escala }}
+      METODO: ${{ inputs.metodo }}
+      MODO: ${{ inputs.modo }}
+      COMPLETO: ${{ inputs.horario_completo }}
+      PARAMETROS: ${{ inputs.parametros }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Instalar PyTorch (CPU) e dependencias
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          grep -v -E '^(#|torch|geopandas)' requirements.txt > /tmp/req.txt
+          pip install -r /tmp/req.txt
+      - name: Simular escala diaria
+        if: inputs.escala != 'h'
+        run: python scripts/simular.py --escala D --metodo "$METODO" --modo "$MODO" --parametros "$PARAMETROS"
+      - name: Simular escala horaria
+        if: inputs.escala != 'D'
+        run: |
+          EXTRA=""
+          if [ "$COMPLETO" = "true" ]; then EXTRA="--completo"; fi
+          python scripts/simular.py --escala h --metodo "$METODO" --modo "$MODO" --parametros "$PARAMETROS" $EXTRA
+      - name: Guardar resultados como artefato (baixavel na pagina da execucao)
+        uses: actions/upload-artifact@v4
+        with:
+          name: resultados-${{ inputs.metodo }}-${{ inputs.escala }}
+          path: |
+            resultados_roraima/
+            resultados_roraima_h/
+          retention-days: 30
+      - name: Gravar resultados no repositorio
+        if: inputs.publicar
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add resultados_roraima resultados_roraima_h
+          if git diff --cached --quiet; then echo "nada mudou"; exit 0; fi
+          git commit -m "Simulacao automatica: $METODO ($MODO), escala $ESCALA"
+          git pull --rebase origin main
+          git push origin HEAD:main
+
+  publicar:
+    needs: simular
+    if: inputs.publicar
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/site.yml

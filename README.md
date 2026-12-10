@@ -45,6 +45,16 @@ Exporte tambem pelo app o relatorio de eventos (Excel) com o mesmo nome (`evento
 `eventos_anomalos_h.xlsx`) e, se quiser o CSV para download, a simulacao (`simulacao_D.csv` / `simulacao_h.csv`).
 Depois e' so' fazer push.
 
+**Rodar a simulacao no proprio GitHub (sem instalar nada):** aba **Actions -> Rodar simulacao -> Run workflow**.
+Escolha a escala (ambas, D ou h), o metodo (`lstm`, `mediana_mad` ou um metodo novo registrado em
+`hidroanomalias/metodos`), o modo e, se quiser, parametros extras em JSON. O GitHub instala o PyTorch (CPU), treina,
+detecta, grava `resultados_roraima*/` (analise `.pt`, `eventos_anomalos_*.xlsx`, `simulacao_*.csv`), faz o commit e
+republica o site. Tempos na CPU do GitHub: diaria ~2-5 min, horaria rapida ~20-40 min; a horaria completa leva horas
+(prefira o Colab com GPU). Os resultados tambem ficam 30 dias como artefato baixavel na pagina da execucao; com
+`publicar` desmarcado nada e' gravado (bom para testar um metodo novo). O mesmo script roda local:
+`python scripts/simular.py --escala D` (ou `--escala h`, `--metodo ...`, `--completo`, `--parametros '{...}'`).
+O site mostra sempre a analise mais recente de cada escala (pela data gravada no `.pt`).
+
 **Quem ve o site:** o GitHub Pages e' publico na internet (mesmo com repositorio privado, nos planos Pro/Team);
 so' o GitHub Enterprise Cloud restringe o site aos membros da organizacao.
 

@@ -145,8 +145,10 @@ def ler_eventos_excel(arq):
 
 
 def analise_mais_recente(pasta, passo):
-    """o .pt mais recente da pasta com o mesmo passo de tempo (como o app faz)."""
-    for arq in sorted(glob.glob(os.path.join(pasta, "*.pt")), key=os.path.getmtime, reverse=True):
+    """a analise mais recente da pasta (pela data gravada DENTRO do .pt, 'criado_em'; a data do
+    arquivo nao serve no GitHub, onde todos os arquivos tem a mesma) com o mesmo passo de tempo."""
+    candidatas = []
+    for arq in glob.glob(os.path.join(pasta, "*.pt")):
         try:
             a = ler_pt.carregar(arq)
         except Exception as ex:
@@ -154,10 +156,16 @@ def analise_mais_recente(pasta, passo):
             continue
         s = next(iter(a["resultados"].values()))["serie"]
         pa = pd.Series(s.index).diff().median()
-        if abs(pa - passo) < passo / 2:
-            return arq, a
-        print(f"[aviso] {os.path.basename(arq)} e' de outra escala - ignorada")
-    return None, None
+        if abs(pa - passo) >= passo / 2:
+            print(f"[aviso] {os.path.basename(arq)} e' de outra escala - ignorada")
+            continue
+        candidatas.append((str(a.get("criado_em") or ""), os.path.getmtime(arq), arq, a))
+    if not candidatas:
+        return None, None
+    candidatas.sort(key=lambda c: (c[0], c[1]), reverse=True)
+    if len(candidatas) > 1:
+        print("analises encontradas:", [(os.path.basename(c[2]), c[0]) for c in candidatas])
+    return candidatas[0][2], candidatas[0][3]
 
 
 def texto_info(a, rotulo):
