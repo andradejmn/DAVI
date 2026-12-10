@@ -19,8 +19,11 @@ As simulacoes ja' salvas (diaria e horaria) viram um site estatico publicado no 
 mapa das bacias, ficha climatica, serie observada x prevista com chuva e probabilidade, as 4 estacoes juntas,
 tabela de eventos (clique -> abre o evento na serie), montante x jusante, desempenho e downloads (CSV/Excel).
 
-- Gerado por `scripts/gerar_site.py` (so' pandas + openpyxl, sem PyTorch) a partir de
-  `resultados_roraima/` + `resultados_roraima_h/` + `dados/01_hidroclimatico/`.
+- Gerado por `scripts/gerar_site.py`, que usa as MESMAS funcoes do app (ficha climatica, metricas,
+  consistencia montante-jusante) e le a analise salva (`.pt` mais recente de `resultados_roraima/` e
+  `resultados_roraima_h/`) com `scripts/ler_pt.py`, sem PyTorch. As abas espelham as do app: Mapa, Serie
+  temporal, Todas as estacoes, Regioes anomalas, Chuva e vazao mensais, Montante x jusante, Desempenho do
+  modelo e Info do metodo.
 - Publicado por `.github/workflows/site.yml` a cada push na `main`.
 - Ver localmente: `python scripts/gerar_site.py && python -m http.server -d _site 8000` -> http://localhost:8000
 
@@ -36,10 +39,11 @@ tabela de eventos (clique -> abre o evento na serie), montante x jusante, desemp
 3. Aba **Actions** -> "Publicar site" -> *Run workflow* (ou faca qualquer push). Em ~1 min o site fica em
    `https://andradejmn.github.io/DAVI/`.
 
-**Atualizar o site:** rode a analise de novo (app ou `rodar_diario.py` / `rodar_horario.py`), exporte pelo app a
-simulacao (CSV) e o relatorio de eventos (Excel) com os mesmos nomes em `resultados_roraima/` e
-`resultados_roraima_h/` (`simulacao_D.csv`, `eventos_anomalos_D.xlsx`, `simulacao_h.csv`, `eventos_anomalos_h.xlsx`)
-e faca push.
+**Atualizar o site:** rode a analise de novo (app ou `rodar_diario.py` / `rodar_horario.py`); a analise salva
+(`.pt`) vai para `resultados_roraima/` ou `resultados_roraima_h/` e o site usa a mais recente de cada pasta.
+Exporte tambem pelo app o relatorio de eventos (Excel) com o mesmo nome (`eventos_anomalos_D.xlsx` /
+`eventos_anomalos_h.xlsx`) e, se quiser o CSV para download, a simulacao (`simulacao_D.csv` / `simulacao_h.csv`).
+Depois e' so' fazer push.
 
 **Quem ve o site:** o GitHub Pages e' publico na internet (mesmo com repositorio privado, nos planos Pro/Team);
 so' o GitHub Enterprise Cloud restringe o site aos membros da organizacao.

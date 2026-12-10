@@ -1,53 +1,59 @@
 """
-Gera o site estatico (GitHub Pages) com as simulacoes ja' salvas.
+Gera o site estatico do DAVI (GitHub Pages) a partir das analises salvas.
 
     python scripts/gerar_site.py            # escreve em _site/
     python -m http.server -d _site 8000     # para ver localmente: http://localhost:8000
 
-Le:
-  resultados_roraima/simulacao_D.csv  + eventos_anomalos_D.xlsx   (escala diaria)
-  resultados_roraima_h/simulacao_h.csv + eventos_anomalos_h.xlsx  (escala horaria)
-  dados/01_hidroclimatico/*_hidroclimatico_horario.csv            (chuva, ETP, ficha climatica)
-  dados/01_hidroclimatico/atributos_bacias.csv + bacias_estacoes.geojson
-
-Nao precisa de PyTorch: so' pandas + openpyxl. Para atualizar o site, rode a analise
-(app ou rodar_diario/rodar_horario), exporte a simulacao (CSV) e o relatorio (Excel)
-para as pastas acima e faca push - o GitHub Actions gera e publica de novo.
+Usa as MESMAS funcoes do app (hidroanomalias.clima.ficha, metricas, consistencia
+gravada na analise), para o site mostrar exatamente o que o app mostra:
+  - dados:    config_roraima.yaml / config_roraima_horario.yaml com raiz = dados/01_hidroclimatico
+  - analise:  o .pt mais recente de resultados_roraima/ e resultados_roraima_h/ (lido sem PyTorch)
+  - eventos:  eventos_anomalos_D.xlsx / eventos_anomalos_h.xlsx (relatorio com conclusao e justificativa)
+Nao precisa de PyTorch: numpy, pandas, scipy, pyyaml, openpyxl.
 """
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import glob
 import json
 import math
 import os
 import shutil
+import sys
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, RAIZ)
+sys.path.insert(0, os.path.join(RAIZ, "scripts"))
+
+import ler_pt  # noqa: E402
+from hidroanomalias.clima import ficha  # noqa: E402
+from hidroanomalias.dados import carregar_config, carregar_dados  # noqa: E402
+from hidroanomalias.graficos import variaveis_evapo  # noqa: E402
+from hidroanomalias.metricas import classificar_nse, metricas_previsao, tabela_metricas  # noqa: E402
 
 ESCALAS = {
-    "D": {"nome": "Diária", "sim": "resultados_roraima/simulacao_D.csv",
-          "eventos": "resultados_roraima/eventos_anomalos_D.xlsx"},
-    "h": {"nome": "Horária", "sim": "resultados_roraima_h/simulacao_h.csv",
-          "eventos": "resultados_roraima_h/eventos_anomalos_h.xlsx"},
+    "D": {"nome": "Diária", "config": "config_roraima.yaml", "eventos": "eventos_anomalos_D.xlsx",
+          "sim": "simulacao_D.csv"},
+    "h": {"nome": "Horária", "config": "config_roraima_horario.yaml", "eventos": "eventos_anomalos_h.xlsx",
+          "sim": "simulacao_h.csv"},
 }
 PASTA_DADOS = "dados/01_hidroclimatico"
-CHUVA = "precip_imerg_mm"
-ETP = "etp_fao56_mm"
+MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
 
 
 # ---------------------------------------------------------------------------
 def _arred(v, casas):
-    """lista com NaN -> None e arredondada (JSON menor)."""
     a = np.asarray(v, dtype="float64")
     out = np.round(a, casas).tolist()
-    return [None if (x is None or math.isnan(x)) else (int(x) if casas == 0 else x) for x in out]
+    return [None if (x is None or math.isnan(x) or math.isinf(x)) else x for x in out]
 
 
-def _num(x, casas=3):
+def _num(x, casas=4):
     try:
         x = float(x)
     except (TypeError, ValueError):
@@ -55,22 +61,23 @@ def _num(x, casas=3):
     return None if math.isnan(x) or math.isinf(x) else round(x, casas)
 
 
-def metricas(obs, sim):
-    o, s = np.asarray(obs, float), np.asarray(sim, float)
-    ok = np.isfinite(o) & np.isfinite(s)
-    o, s = o[ok], s[ok]
-    if len(o) < 10:
-        return None
-    nse = 1 - np.sum((o - s) ** 2) / np.sum((o - o.mean()) ** 2)
-    r = np.corrcoef(o, s)[0, 1]
-    kge = 1 - math.sqrt((r - 1) ** 2 + (s.std() / o.std() - 1) ** 2 + (s.mean() / o.mean() - 1) ** 2)
-    return {"n": int(len(o)), "NSE": _num(nse), "KGE": _num(kge), "R2": _num(r ** 2),
-            "RMSE": _num(np.sqrt(np.mean((o - s) ** 2)), 1), "MAE": _num(np.mean(np.abs(o - s)), 1),
-            "PBIAS": _num(100 * (s.sum() - o.sum()) / o.sum(), 1)}
+def _fmt(v):
+    """mesmo formato da ficha do app (pt-BR)."""
+    if isinstance(v, (int, np.integer)):
+        return f"{v:,}".replace(",", ".")
+    if isinstance(v, (float, np.floating)):
+        if not np.isfinite(v):
+            return "-"
+        return f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".") if abs(v) < 1e5 else \
+            f"{v:,.0f}".replace(",", ".")
+    return str(v)
+
+
+def _ms(t):
+    return int(pd.Timestamp(t).value // 1_000_000)
 
 
 def segmentos(mask):
-    """[[i0, i1], ...] dos trechos True (inclusivo)."""
     m = np.asarray(mask, bool)
     if not m.any():
         return []
@@ -79,26 +86,12 @@ def segmentos(mask):
     return [[int(a), int(b)] for a, b in zip(ini, fim)]
 
 
-def ler_estacoes():
-    attr = pd.read_csv(os.path.join(RAIZ, PASTA_DADOS, "atributos_bacias.csv"), dtype={"codigo": str})
-    attr = attr.sort_values("ordem_montante_jusante")
-    gj = json.load(open(os.path.join(RAIZ, PASTA_DADOS, "bacias_estacoes.geojson"), encoding="utf-8"))
-    props = {f["properties"]["codigo"]: f["properties"] for f in gj["features"]}
-    est = []
-    cods = attr.codigo.tolist()
-    for i, r in enumerate(attr.itertuples()):
-        p = props.get(r.codigo, {})
-        est.append({"codigo": r.codigo, "nome": str(p.get("nome", r.codigo)).title(),
-                    "ordem": int(r.ordem_montante_jusante), "area_km2": round(float(r.area_km2), 1),
-                    "lat": p.get("lat_est", r.lat_centroide), "lon": p.get("lon_est", r.lon_centroide),
-                    "lat_c": r.lat_centroide, "lon_c": r.lon_centroide,
-                    "montante": cods[i - 1] if i > 0 else None,
-                    "jusante": cods[i + 1] if i + 1 < len(cods) else None})
-    return est, gj
+def _escrever(caminho, obj):
+    with open(caminho, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
 
 
-def simplificar_geojson(gj, casas=4, passo=2):
-    """arredonda coordenadas e pula vertices (o contorno continua fiel na escala do mapa)."""
+def simplificar_geojson(gj, casas=4, passo=2, props=("codigo", "nome")):
     def anel(c):
         pts = [[round(x, casas), round(y, casas)] for x, y in c[::passo]]
         if pts[0] != pts[-1]:
@@ -110,39 +103,18 @@ def simplificar_geojson(gj, casas=4, passo=2):
         g = f["geometry"]
         if g["type"] == "Polygon":
             coords = [anel(a) for a in g["coordinates"]]
-        else:
+        elif g["type"] == "MultiPolygon":
             coords = [[anel(a) for a in p] for p in g["coordinates"]]
-        p = f["properties"]
-        feats.append({"type": "Feature", "id": p["codigo"],
-                      "properties": {"codigo": p["codigo"], "nome": str(p.get("nome", "")).title()},
+        else:
+            coords = g["coordinates"]
+        p = f.get("properties") or {}
+        feats.append({"type": "Feature", "id": p.get("codigo"),
+                      "properties": {k: p.get(k) for k in props if k in p},
                       "geometry": {"type": g["type"], "coordinates": coords}})
     return {"type": "FeatureCollection", "features": feats}
 
 
-def ler_clima(codigo):
-    arq = os.path.join(RAIZ, PASTA_DADOS, f"{codigo}_hidroclimatico_horario.csv")
-    d = pd.read_csv(arq, usecols=["data_hora_local", CHUVA, ETP, "temp_c", "vazao_mm"],
-                    parse_dates=["data_hora_local"]).set_index("data_hora_local")
-    return d
-
-
-def ficha_climatica(d):
-    anos = (d.index.max() - d.index.min()).total_seconds() / (365.25 * 86400)
-    p = d[CHUVA].sum() / anos
-    etp = d[ETP].sum() / anos
-    q_frac = d["vazao_mm"].notna().mean()
-    q = d["vazao_mm"].mean() * 24 * 365.25 if q_frac > 0 else np.nan
-    mens = d.resample("MS").agg({CHUVA: "sum", ETP: "sum", "vazao_mm": "mean"})
-    mens["vazao_mm"] = mens["vazao_mm"] * 24 * mens.index.days_in_month
-    clim = mens.groupby(mens.index.month).mean()
-    return {"chuva_mm_ano": _num(p, 0), "etp_mm_ano": _num(etp, 0), "vazao_mm_ano": _num(q, 0),
-            "coef_escoamento": _num(q / p, 2), "aridez": _num(etp / p, 2),
-            "temp_media_c": _num(d["temp_c"].mean(), 1),
-            "regime": {"chuva": _arred(clim[CHUVA], 0), "etp": _arred(clim[ETP], 0),
-                       "vazao": _arred(clim["vazao_mm"], 0)}}
-
-
-def ler_eventos(arq, estacoes):
+def ler_eventos_excel(arq):
     if not os.path.exists(arq):
         return [], []
     ev = pd.read_excel(arq, sheet_name="Eventos")
@@ -156,10 +128,10 @@ def ler_eventos(arq, estacoes):
                 o[k] = pd.Timestamp(v).strftime("%Y-%m-%d %H:%M")
             elif isinstance(v, float):
                 o[k] = _num(v, 3)
-            elif v is None or (isinstance(v, float) and math.isnan(v)):
-                o[k] = None
+            elif isinstance(v, np.integer):
+                o[k] = int(v)
             else:
-                o[k] = v if not isinstance(v, (np.integer,)) else int(v)
+                o[k] = v
         reg.append(o)
     par = []
     try:
@@ -170,6 +142,63 @@ def ler_eventos(arq, estacoes):
     except Exception:
         pass
     return reg, par
+
+
+def analise_mais_recente(pasta, passo):
+    """o .pt mais recente da pasta com o mesmo passo de tempo (como o app faz)."""
+    for arq in sorted(glob.glob(os.path.join(pasta, "*.pt")), key=os.path.getmtime, reverse=True):
+        try:
+            a = ler_pt.carregar(arq)
+        except Exception as ex:
+            print(f"[aviso] nao consegui ler {arq}: {ex}")
+            continue
+        s = next(iter(a["resultados"].values()))["serie"]
+        pa = pd.Series(s.index).diff().median()
+        if abs(pa - passo) < passo / 2:
+            return arq, a
+        print(f"[aviso] {os.path.basename(arq)} e' de outra escala - ignorada")
+    return None, None
+
+
+def texto_info(a, rotulo):
+    """mesmo texto da aba 'Info do metodo' do app."""
+    try:
+        from hidroanomalias.metodos import REGISTRO
+        txt = REGISTRO[a["metodo_id"]].descrever()
+    except Exception:
+        txt = a["metodo_id"]
+    txt += f"\n\n--- Analise atual: {rotulo} ---\nParametros: {a['parametros']}\nDeteccao: {a['parametros_deteccao']}\n"
+    info = a.get("info") or {}
+    if "entradas" in info:
+        txt += "\nEntradas da rede por estacao:\n" + "\n".join(f"  {c}: {v}" for c, v in info["entradas"].items())
+    if "correlacoes" in info:
+        txt += "\n\nCorrelacao |r| das variaveis do GEE com log(Q) (selecao do artigo):\n"
+        txt += pd.DataFrame(info["correlacoes"]).round(3).to_string()
+    if "calibracao_residuo" in info:
+        txt += "\n\nCalibracao dos residuos (escala na escala normalizada, nu = graus de liberdade da t):\n"
+        for c, cal in info["calibracao_residuo"].items():
+            partes = [f"{k}: s={v['escala']:.4f} nu={v['nu']:.0f} n={v['n']}" for k, v in cal.items()
+                      if isinstance(v, dict)]
+            txt += f"  {c}: " + " | ".join(partes) + "\n"
+    for c, it in info.items():
+        if isinstance(it, dict) and "epocas_rodadas" in it:
+            txt += f"\nTreino {c}: {it['epocas_rodadas']} epocas, {it['segundos']} s, " \
+                   f"{it['n_ajuste']} janelas de ajuste / {it['n_validacao']} de validacao"
+    return txt
+
+
+def ficha_json(dados, cod, an_obj):
+    f = ficha(dados, cod, an_obj)
+    linhas_id = [["Área de drenagem (km²)", _fmt(f["area_km2"])], ["Período com vazão", f["periodo"]],
+                 ["Completude da vazão", f"{_fmt(f['completude_vazao_pct'])} %"],
+                 ["Montante", ", ".join(f["montantes"]) or "-"], ["Jusante", f["jusante"] or "exutório"]]
+    ind = [[k, _fmt(v)] for k, v in f["indices"].items()]
+    var = f["variaveis"]
+    linhas_var = [[r["variavel"], (f"{_fmt(r['valor'])} {r['unidade']}".strip()), r["descricao"]]
+                  for _, r in var.iterrows()] if len(var) else []
+    m = f["mensal_mm"]
+    mensal = {k: _arred(m[k], 1) for k in m.columns}
+    return {"nome": f["nome"], "id": linhas_id, "indices": ind, "variaveis": linhas_var, "mensal": mensal}
 
 
 # ---------------------------------------------------------------------------
@@ -186,79 +215,136 @@ def main():
     shutil.copy(os.path.join(RAIZ, "site", "index.html"), out)
     open(os.path.join(out, ".nojekyll"), "w").close()
 
-    estacoes, gj = ler_estacoes()
-    json.dump(simplificar_geojson(gj), open(os.path.join(out, "data", "bacias.geojson"), "w"),
-              separators=(",", ":"))
-    clima = {e["codigo"]: ler_clima(e["codigo"]) for e in estacoes}
+    meta = {"gerado_em": dt.datetime.now().strftime("%d/%m/%Y %H:%M"), "escalas": {}}
+    gj = json.load(open(os.path.join(RAIZ, PASTA_DADOS, "bacias_estacoes.geojson"), encoding="utf-8"))
+    _escrever(os.path.join(out, "data", "bacias.geojson"), simplificar_geojson(gj))
+    br = os.path.join(RAIZ, "hidroanomalias", "brasil.geojson")
+    if os.path.exists(br):
+        _escrever(os.path.join(out, "data", "brasil.geojson"),
+                  simplificar_geojson(json.load(open(br, encoding="utf-8")), casas=3, passo=1, props=()))
 
-    meta = {"gerado_em": dt.datetime.now().strftime("%d/%m/%Y %H:%M"), "estacoes": estacoes,
-            "chuva": CHUVA, "clima": {c: ficha_climatica(d) for c, d in clima.items()}, "escalas": {}}
-
-    for esc, info in ESCALAS.items():
-        arq = os.path.join(RAIZ, info["sim"])
-        if not os.path.exists(arq):
-            print(f"[aviso] sem {info['sim']} - escala {esc} fora do site")
+    for esc, inf in ESCALAS.items():
+        cfg = carregar_config(os.path.join(RAIZ, inf["config"]), raiz=os.path.join(RAIZ, PASTA_DADOS))
+        dados = carregar_dados(cfg, verbose=False)
+        from hidroanomalias.dados import passo_frequencia
+        passo = passo_frequencia(cfg["frequencia"])
+        arq_pt, an = analise_mais_recente(cfg["pasta_resultados"], passo)
+        if an is None:
+            print(f"[aviso] sem analise salva para a escala {esc} - fora do site")
             continue
-        sim = pd.read_csv(arq, parse_dates=["tempo"], dtype={"estacao": str})
-        eventos, parametros = ler_eventos(os.path.join(RAIZ, info["eventos"]), estacoes)
-        m_esc = {"nome": info["nome"], "metricas": {}, "pct_anomalo": {}, "n_eventos": {},
-                 "parametros": parametros, "downloads": []}
-        for e in estacoes:
-            c = e["codigo"]
-            g = sim[sim.estacao == c].sort_values("tempo").set_index("tempo")
-            if g.empty:
+        from hidroanomalias.metodos import REGISTRO
+        rotulo = f"{REGISTRO[an['metodo_id']].nome} | {an['modo']} | {an['criado_em']}"
+        res = {c: SimpleNamespace(serie=r["serie"], eventos=r["eventos"]) for c, r in an["resultados"].items()}
+        an_obj = SimpleNamespace(resultados=res)
+        det = an["parametros_deteccao"]
+        eventos, parametros = ler_eventos_excel(os.path.join(cfg["pasta_resultados"], inf["eventos"]))
+        if not meta.get("estacoes"):
+            e = dados.estacoes
+            meta["estacoes"] = [{"codigo": c, "nome": str(e.loc[c, "nome"]), "rotulo": dados.nome(c),
+                                 "ordem": int(e.loc[c, "ordem_montante_jusante"]),
+                                 "area_km2": _num(e.loc[c, "area_km2"], 1), "lat": _num(e.loc[c, "lat"], 5),
+                                 "lon": _num(e.loc[c, "lon"], 5), "montantes": dados.montantes(c),
+                                 "jusante": dados.jusante(c)} for c in dados.codigos]
+            meta["chuva"] = dados.variavel_chuva
+        evs = variaveis_evapo(dados)
+        m = {"nome": inf["nome"], "rotulo": rotulo, "arquivo": os.path.basename(arq_pt),
+             "limiar": float(det.get("limiar", 0.99)), "tolerancia": float(det.get("tolerancia_espacial", 0.1)),
+             "deteccao": {k: (v if isinstance(v, (int, float, str, bool)) else str(v)) for k, v in det.items()},
+             "parametros": parametros, "evapo": evs, "mapa": {"pct": {}, "p99": {}}, "fichas": {},
+             "metricas": [], "perda": {}, "mensal": {}, "consistencia": {}, "downloads": []}
+
+        for c in dados.codigos:
+            if c not in res:
                 continue
-            passo = g.index.to_series().diff().median()
-            idx = pd.date_range(g.index.min(), g.index.max(), freq=passo)
-            g = g.reindex(idx)
-            # chuva e ETP na mesma grade (soma no passo)
-            cl = clima[c][[CHUVA, ETP]]
-            if passo >= pd.Timedelta(days=1):
-                cl = cl.resample("D").sum(min_count=1)
-            cl = cl.reindex(idx)
-            conj = g["conjunto"].fillna("")
-            ev_c = [x for x in eventos if str(x.get("Estacao")) == c]
+            s = res[c].serie
+            cl = dados.clima.get(c, pd.DataFrame(index=s.index)).reindex(s.index)
+            conj = s["conjunto"].fillna("")
+            ev_pt = res[c].eventos
             serie = {
-                "t0": idx[0].strftime("%Y-%m-%dT%H:%M:%S"), "passo_h": passo.total_seconds() / 3600,
-                "n": len(idx),
-                "vazao": _arred(g["vazao"], 1), "previsto": _arred(g["previsto"], 1),
-                "lo": _arred(g["lo"], 1), "hi": _arred(g["hi"], 1), "q_ref": _arred(g["q_ref"], 1),
-                "p": _arred(g["p_anomalia"], 4), "p_metodo": _arred(g["p_metodo"], 4),
-                "p_espacial": _arred(g["p_espacial"], 4),
-                "p_regras": _arred(g["p_regras"], 4) if "p_regras" in g else None,
-                "p_regional": _arred(g["p_regional"], 4) if "p_regional" in g else None,
-                "chuva": _arred(cl[CHUVA], 2), "etp": _arred(cl[ETP], 2),
-                "anomalia": segmentos(g["anomalia"].fillna(False).astype(bool)),
-                "indicador": segmentos(g["indicador"].fillna(False).astype(bool)),
+                "t0": s.index[0].strftime("%Y-%m-%dT%H:%M:%S"),
+                "passo_h": (s.index[1] - s.index[0]).total_seconds() / 3600, "n": len(s),
+                "vazao": _arred(s["vazao"], 2), "previsto": _arred(s["previsto"], 2),
+                "lo": _arred(s["lo"], 2), "hi": _arred(s["hi"], 2), "q_ref": _arred(s["q_ref"], 2),
+                "p": _arred(s["p_anomalia"], 5), "p_metodo": _arred(s["p_metodo"], 5),
+                "p_espacial": _arred(s["p_espacial"], 5), "p_regras": _arred(s["p_regras"], 5),
+                "p_regional": _arred(s["p_regional"], 5),
+                "chuva": _arred(cl[dados.variavel_chuva], 3) if dados.variavel_chuva in cl else None,
+                "evapo": {v: _arred(cl[v], 3) for v in evs if v in cl},
+                "anomalia": segmentos(s["anomalia"].fillna(False).astype(bool) & s["vazao"].notna()),
+                "indicador": segmentos(s["indicador"].fillna(False).astype(bool) & s["vazao"].notna())
+                if "indicador" in s else [],
                 "conjuntos": {k: segmentos(conj == k) for k in ["treino", "validacao", "teste"]},
+                "eventos": [[_ms(r["inicio"]), _ms(r["fim"])] for _, r in ev_pt.iterrows()],
             }
-            json.dump(serie, open(os.path.join(out, "data", f"serie_{esc}_{c}.json"), "w"), separators=(",", ":"))
-            m_esc["metricas"][c] = {k: metricas(g.loc[conj == k, "vazao"], g.loc[conj == k, "previsto"])
-                                    for k in ["treino", "validacao", "teste"]}
-            m_esc["pct_anomalo"][c] = _num(100 * g["anomalia"].fillna(False).astype(bool).mean(), 2)
-            m_esc["n_eventos"][c] = len(ev_c)
-            m_esc["inicio"], m_esc["fim"] = idx[0].strftime("%Y-%m-%d"), idx[-1].strftime("%Y-%m-%d")
-        json.dump(eventos, open(os.path.join(out, "data", f"eventos_{esc}.json"), "w", encoding="utf-8"),
-                  ensure_ascii=False, separators=(",", ":"))
+            _escrever(os.path.join(out, "data", f"serie_{esc}_{c}.json"), serie)
+            # mapa (mesmas metricas do app)
+            m["mapa"]["pct"][c] = _num(100 * s["anomalia"].mean(), 3)
+            m["mapa"]["p99"][c] = _num(s["p_anomalia"].quantile(0.99), 4)
+            # ficha da bacia (clima.ficha do app)
+            m["fichas"][c] = ficha_json(dados, c, an_obj)
+            # metricas por conjunto (aba Desempenho do app)
+            for cj in ["treino", "validacao", "teste"]:
+                sj = s[s["conjunto"] == cj]
+                if not len(sj):
+                    continue
+                mt = metricas_previsao(sj["vazao"], sj["previsto"])
+                m["metricas"].append({"Estacao": c, "Conjunto": cj, **{k: _num(v, 4) for k, v in mt.items()},
+                                      "Classe NSE": classificar_nse(mt["NSE"])})
+            h = (an.get("info") or {}).get(c, {})
+            if isinstance(h, dict) and "historico" in h:
+                m["perda"][c] = {k: _arred(v, 6) for k, v in h["historico"].items()}
+            # series mensais e climatologia (aba Chuva e vazao mensais do app)
+            q = dados.vazao[c]
+            pm = dados.clima[c][dados.variavel_chuva].resample("MS").sum(min_count=1) if c in dados.clima else None
+            qm = q.resample("MS").mean()
+            limpa = s["vazao"].where(~s["anomalia"].astype(bool)).resample("MS").mean()
+            pct = 100 * s["anomalia"].astype(float).where(s["vazao"].notna()).resample("MS").mean()
+            meses_idx = qm.index.union(pct.index)
+            pctm = 100 * s["anomalia"].astype(float).where(s["vazao"].notna())
+            m["mensal"][c] = {
+                "meses": [d.strftime("%Y-%m-01") for d in meses_idx],
+                "chuva": _arred(pm.reindex(meses_idx), 1) if pm is not None else None,
+                "vazao": _arred(qm.reindex(meses_idx), 2), "vazao_limpa": _arred(limpa.reindex(meses_idx), 2),
+                "pct": _arred(pct.reindex(meses_idx), 2),
+                "clim_chuva": _arred(pm.groupby(pm.index.month).mean().reindex(range(1, 13)), 1) if pm is not None else None,
+                "clim_vazao": _arred(q.groupby(q.index.month).mean().reindex(range(1, 13)), 2),
+                "clim_pct": _arred(pctm.groupby(pctm.index.month).mean().reindex(range(1, 13)), 2)}
+
+        # resumo no periodo de teste (tabela abaixo do mapa no app)
+        tab = tabela_metricas(res, "teste")
+        tab.insert(1, "Nome", [str(dados.estacoes.loc[c, "nome"]) for c in tab["Estacao"]])
+        tab.insert(2, "Area (km2)", [round(float(dados.estacoes.loc[c, "area_km2"])) for c in tab["Estacao"]])
+        m["resumo"] = {"colunas": list(tab.columns),
+                       "linhas": [[(_num(v, 4) if isinstance(v, (float, np.floating)) else
+                                    int(v) if isinstance(v, np.integer) else v) for v in row]
+                                  for row in tab.itertuples(index=False, name=None)]}
+        # consistencia montante-jusante gravada na analise
+        for cj, r in (an.get("consistencia") or {}).items():
+            if r is None or cj not in res:
+                continue
+            r = r.reindex(res[cj].serie.index)
+            m["consistencia"][cj] = {"montantes": list(r.attrs.get("montantes", [])),
+                                     "defasagem": int(r.attrs.get("defasagem", 0)),
+                                     "tolerancia": float(r.attrs.get("tolerancia", m["tolerancia"]))}
+            _escrever(os.path.join(out, "data", f"cons_{esc}_{cj}.json"),
+                      {k: _arred(r[k], 4 if k in ("razao", "p_violacao") else 2)
+                       for k in ["q_jusante", "q_montante", "razao", "p_violacao"]})
+        m["info"] = texto_info(an, rotulo)
+        idx0 = next(iter(res.values())).serie.index
+        m["inicio"], m["fim"] = idx0[0].strftime("%Y-%m-%d"), idx0[-1].strftime("%Y-%m-%d")
+        _escrever(os.path.join(out, "data", f"eventos_{esc}.json"), eventos)
         if not a.sem_downloads:
             os.makedirs(os.path.join(out, "downloads"), exist_ok=True)
-            for arq_d in [info["eventos"], info["sim"]]:
-                p = os.path.join(RAIZ, arq_d)
+            for nome in [inf["eventos"], inf["sim"]]:
+                p = os.path.join(cfg["pasta_resultados"], nome)
                 if os.path.exists(p):
                     shutil.copy(p, os.path.join(out, "downloads"))
-                    m_esc["downloads"].append({"arquivo": "downloads/" + os.path.basename(p),
-                                               "mb": round(os.path.getsize(p) / 1e6, 1)})
-        pdict = dict(parametros)
-        try:
-            m_esc["limiar"] = float(pdict.get("deteccao: limiar", 0.99))
-        except ValueError:
-            m_esc["limiar"] = 0.99
-        m_esc["rotulo"] = pdict.get("Analise", "")
-        meta["escalas"][esc] = m_esc
-        print(f"escala {esc}: {len(eventos)} eventos, {sim.estacao.nunique()} estacoes")
+                    m["downloads"].append({"arquivo": "downloads/" + nome, "mb": round(os.path.getsize(p) / 1e6, 1)})
+        meta["escalas"][esc] = m
+        print(f"escala {esc}: {os.path.basename(arq_pt)} | {len(eventos)} eventos no relatorio | "
+              f"{sum(len(r.eventos) for r in res.values())} regioes na analise")
 
-    json.dump(meta, open(os.path.join(out, "data", "meta.json"), "w", encoding="utf-8"),
-              ensure_ascii=False, separators=(",", ":"))
+    _escrever(os.path.join(out, "data", "meta.json"), meta)
     tot = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(out) for f in fs)
     print(f"Site gerado em {out} ({tot / 1e6:.1f} MB)")
 
