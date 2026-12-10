@@ -1,5 +1,5 @@
 {
-  "name": "hidroanomalias - app Dash",
+  "name": "Sentinela Hidrico - app Dash",
   "image": "mcr.microsoft.com/devcontainers/python:3.12",
   "hostRequirements": { "cpus": 4, "memory": "8gb" },
   "postCreateCommand": "pip install --index-url https://download.pytorch.org/whl/cpu torch && pip install -r requirements.txt",
