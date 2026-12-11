@@ -277,7 +277,7 @@ async function mapa(){
   const m=M(), met=segVal("#m-met"), fundo=$("#m-fundo").value, enq=segVal("#m-enq");
   const rotV=met==="pct"?"% do tempo anômalo":"p99 da probabilidade", val=m.mapa[met];
   const gj=await jget("data/bacias.geojson"), br=await jget("data/brasil.geojson").catch(()=>null);
-  const ests=S.meta.estacoes, cods=gj.features.map(f=>f.id), z=cods.map(c=>val[c]??0);
+  const ests=S.meta.estacoes, cods=gj.features.map(f=>f.id).sort((a,b)=>(estObj(b)?.area_km2||0)-(estObj(a)?.area_km2||0)), z=cods.map(c=>val[c]??0); // maiores por baixo (bacias aninhadas)
   const tr=[{type:"choroplethmap",geojson:gj,locations:cods,featureidkey:"id",z,colorscale:RAMPA,zmin:0,zmax:Math.max(...z,1e-6),
       marker:{opacity:fundo==="satelite"?0.6:0.85,line:{width:1.5,color:"white"}},
       colorbar:{title:{text:rotV,side:"right"},thickness:12,len:0.6},customdata:cods,text:cods.map(c=>rot(c)),

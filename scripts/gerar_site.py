@@ -352,6 +352,11 @@ def main():
         print(f"escala {esc}: {os.path.basename(arq_pt)} | {len(eventos)} eventos no relatorio | "
               f"{sum(len(r.eventos) for r in res.values())} regioes na analise")
 
+    # bacias aninhadas: as maiores primeiro (desenhadas por baixo), senao a maior cobre as menores no mapa
+    area = {e["codigo"]: e["area_km2"] or 0 for e in meta.get("estacoes", [])}
+    gjs = simplificar_geojson(gj)
+    gjs["features"].sort(key=lambda f: -area.get(f["id"], 0))
+    _escrever(os.path.join(out, "data", "bacias.geojson"), gjs)
     _escrever(os.path.join(out, "data", "meta.json"), meta)
     tot = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(out) for f in fs)
     print(f"Site gerado em {out} ({tot / 1e6:.1f} MB)")
